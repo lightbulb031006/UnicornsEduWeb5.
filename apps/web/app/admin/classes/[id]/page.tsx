@@ -42,6 +42,7 @@ import {
 } from "@/components/admin/class";
 import AddSessionPopup from "@/components/admin/class/AddSessionPopup";
 import SessionHistoryTable from "@/components/admin/session/SessionHistoryTable";
+import { ClassSessionStatisticsButton } from "@/components/admin/session/SessionStatisticsPopup";
 import StudentClassTuitionPopup from "@/components/admin/student/StudentClassTuitionPopup";
 import QueryRefreshStrip from "@/components/ui/query-refresh-strip";
 import MonthNav from "@/components/admin/MonthNav";
@@ -1611,6 +1612,9 @@ export default function AdminClassDetailPage() {
             >
               {isSessionsTab ? (
                 <>
+                  {(isAdmin || isSaleCsHead) && (
+                    <ClassSessionStatisticsButton classDetail={classDetail} scope="admin" />
+                  )}
                   <QueryRefreshStrip
                     active={
                       (isSessionsFetching || isSurveysFetching) &&

@@ -21,6 +21,10 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 
 ## [Unreleased]
 
+### Fixed
+
+- Khôi phục nút **Thống kê buổi học** trong tab **Buổi học** của chi tiết lớp Toán cho Admin và Trưởng phòng Sale & CSKH. Popup hiển thị các buổi theo tháng và học sinh.
+
 ### Đồng bộ Tin → Toán và giữ hồ sơ Toán (17/11)
 
 #### Changed
