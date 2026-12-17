@@ -13,7 +13,14 @@ export class SessionRosterService {
   async assertAttendanceStudentsBelongToClass(
     classId: string,
     studentIds: string[],
-    options?: { blockCount?: number | null },
+    options?: {
+      blockCount?: number | null;
+      /**
+       * HS đã có điểm danh trên buổi đang sửa: được giữ trong payload dù nay
+       * đã rời lớp (student_class không còn active), không có học phí mặc định.
+       */
+      allowInactiveStudentIds?: Iterable<string>;
+    },
   ) {
     if (studentIds.length === 0) {
       return new Map<string, number | null>();
@@ -46,7 +53,19 @@ export class SessionRosterService {
       },
     });
 
-    if (studentRows.length !== uniqueStudentIds.length) {
+    const activeStudentIds = new Set(
+      studentRows.map((studentRow) => studentRow.studentId),
+    );
+    const allowedInactiveStudentIds = new Set(
+      options?.allowInactiveStudentIds ?? [],
+    );
+    const hasStudentOutsideClass = uniqueStudentIds.some(
+      (studentId) =>
+        !activeStudentIds.has(studentId) &&
+        !allowedInactiveStudentIds.has(studentId),
+    );
+
+    if (hasStudentOutsideClass) {
       throw new BadRequestException(
         'attendance chỉ được phép chứa học sinh thuộc lớp học hiện tại.',
       );

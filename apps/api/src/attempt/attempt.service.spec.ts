@@ -143,6 +143,7 @@ describe('AttemptService', () => {
       classContentItem: { findFirst: jest.fn() },
       studentClass: { findMany: jest.fn() },
       questionLink: { findMany: jest.fn() },
+      compoundQuestion: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn(async (arg: unknown) => {
         if (typeof arg === 'function') {
@@ -331,6 +332,44 @@ describe('AttemptService', () => {
     expect(
       createdAnswers.map((a: { pointsPossible: number }) => a.pointsPossible),
     ).toEqual([25, 50, 25]);
+  });
+
+  it('start JP tiết có tổng điểm đặt sẵn: điểm từng câu = score, thang custom_points', async () => {
+    prisma.attempt.findFirst.mockResolvedValue(null);
+    topicService.getPracticeAssignmentForStudent.mockResolvedValue({
+      ...assignment,
+      lesson: { ...assignment.lesson, totalPoints: 1000 },
+    });
+    const link = (questionId: string, order: number, score: number | null) => ({
+      questionId,
+      order,
+      points: 5,
+      score,
+      question: {
+        type: QuestionType.single_choice,
+        content: `${questionId}?`,
+        options: ['a', 'b'],
+        correctIndex: 0,
+        explanation: null,
+        answerGuide: null,
+        difficultyLevel: { name: 'NB' },
+      },
+    });
+    prisma.questionLink.findMany.mockResolvedValue([
+      link('q1', 0, 250),
+      link('q2', 1, 150),
+      link('q3', 2, 600),
+    ]);
+    prisma.attempt.create.mockResolvedValue(makeAttempt());
+
+    await service.start('cls-1', 'cci-1', 'stu-1');
+    const data = prisma.attempt.create.mock.calls[0][0].data;
+    expect(data.scoring).toBe(AttemptScoring.custom_points);
+    expect(
+      data.answers.create.map(
+        (a: { pointsPossible: number }) => a.pointsPossible,
+      ),
+    ).toEqual([250, 150, 600]);
   });
 
   it('submit grades MCQ and leaves essay ungraded without cancelling', async () => {

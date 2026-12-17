@@ -2,11 +2,13 @@
 
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
+import type { ResolvedPos } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Mathematics from "@tiptap/extension-mathematics";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import {
+  Baseline,
   Bold,
   Columns2,
   ImagePlus,
@@ -16,23 +18,44 @@ import {
   Sigma,
   SquareFunction,
   Table,
+  Underline,
 } from "lucide-react";
 import { toast } from "sonner";
 import MathLatexInputPanel, { type MathLatexMode } from "@/components/ui/MathLatexInputPanel";
 import {
   RICH_TEXT_EXTENSIONS,
+  activeTextColor,
+  applyTextColor,
   insertCodeParallel,
   prepareBlockInsert,
   normalizeImageUrl,
 } from "@/components/ui/rich-text-extensions";
+import {
+  TEXT_COLORS,
+  textColorVar,
+  type TextColorKey,
+} from "@/dtos/rich-text-color.dto";
 import {
   QUESTION_IMAGE_ACCEPT,
   QUESTION_IMAGE_MAX_BYTES,
   type QuestionImageRef,
 } from "@/dtos/question-image.dto";
 import { getMutationErrorMessage } from "@/lib/mutation-feedback";
+import { useAppConfig } from "@/lib/hooks/useAppConfig";
+import { offsetPastMarker } from "@/lib/fill-blank";
+
+/**
+ * Điều khiển editor từ ngoài (nút "Chèn ô trống", "Chèn vị trí trống"): chèn
+ * chữ thường tại con trỏ. Chưa từng đặt con trỏ trong editor thì chèn cuối.
+ */
+export type MathRichTextEditorHandle = {
+  insertTextAtCursor: (text: string) => void;
+  /** Chữ thô từ đầu tài liệu tới chỗ sẽ chèn — để biết vị trí của dấu mới. */
+  textBeforeInsertPoint: () => string;
+};
 
 export type MathRichTextEditorProps = {
+  handleRef?: Ref<MathRichTextEditorHandle>;
   value: string;
   onChange: (html: string) => void;
   minHeight?: string;
@@ -113,6 +136,15 @@ function isSameEditorHtml(a: string, b: string): boolean {
   return isEmptyEditorHtml(a) && isEmptyEditorHtml(b);
 }
 
+/** Dời vị trí chèn ra sau dấu `[[…]]` nếu con trỏ đang nằm giữa dấu. */
+function skipPastMarker($pos: ResolvedPos, pos: number): number {
+  const parent = $pos.parent;
+  if (!parent.isTextblock) return pos;
+  // Mỗi node lá (công thức, xuống dòng) = 1 ký tự → offset khớp parentOffset.
+  const text = parent.textBetween(0, parent.content.size, undefined, "\uFFFC");
+  return pos + (offsetPastMarker(text, $pos.parentOffset) - $pos.parentOffset);
+}
+
 function toolbarBtnClass(active: boolean, disabled: boolean): string {
   return [
     "inline-flex size-8 items-center justify-center rounded-md text-sm transition-colors",
@@ -132,6 +164,8 @@ function MathEditorToolbar({
   imagePanelOpen,
   onImageClick,
   imageLabel,
+  colorPanelOpen,
+  onColorClick,
 }: {
   editor: Editor;
   disabled: boolean;
@@ -140,10 +174,17 @@ function MathEditorToolbar({
   imagePanelOpen: boolean;
   onImageClick: () => void;
   imageLabel: string;
+  colorPanelOpen: boolean;
+  onColorClick: () => void;
 }) {
   const inTable = editor.isActive("table");
+  const currentColor = activeTextColor(editor);
   const codeLanguageActive = (language: string) =>
     editor.isActive("codeBlock", { language });
+  // Khối code Py/C++ chỉ có nghĩa với hồ sơ IT. Lúc chưa tải config vẫn hiện
+  // (giữ hành vi cũ); nội dung đã có khối code vẫn hiển thị/sửa bình thường.
+  const { data: appConfig } = useAppConfig();
+  const showCodeTools = !appConfig || appConfig.profile === "it";
   return (
     <div
       className="flex shrink-0 flex-wrap items-center gap-0.5 border-b border-border-default px-1.5 py-1"
@@ -169,6 +210,30 @@ function MathEditorToolbar({
         onClick={() => editor.chain().focus().toggleItalic().run()}
       >
         <Italic className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={editor.isActive("underline")}
+        aria-label="Gạch chân"
+        title="Gạch chân (Ctrl+U)"
+        className={toolbarBtnClass(editor.isActive("underline"), disabled)}
+        onClick={() => editor.chain().focus().toggleUnderline().run()}
+      >
+        <Underline className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-expanded={colorPanelOpen}
+        aria-label="Màu chữ"
+        title="Màu chữ"
+        className={toolbarBtnClass(colorPanelOpen, disabled)}
+        // Icon nhuộm theo màu đang áp tại con trỏ — nhìn là biết đang tô màu gì.
+        style={currentColor && !disabled ? { color: textColorVar(currentColor) } : undefined}
+        onClick={onColorClick}
+      >
+        <Baseline className="size-3.5" />
       </button>
       <button
         type="button"
@@ -236,34 +301,38 @@ function MathEditorToolbar({
       >
         <ImagePlus className="size-3.5" />
       </button>
-      {(
-        [
-          ["python", "Py", "Khối code Python"],
-          ["cpp", "C++", "Khối code C++"],
-        ] as const
-      ).map(([language, text, label]) => (
-        <button
-          key={language}
-          type="button"
-          disabled={disabled}
-          aria-label={label}
-          aria-pressed={codeLanguageActive(language)}
-          className={`${toolbarBtnClass(codeLanguageActive(language), disabled)} w-auto px-1.5 font-mono text-[11px] font-semibold`}
-          onClick={() => editor.chain().focus().toggleCodeBlock({ language }).run()}
-        >
-          {text}
-        </button>
-      ))}
-      <button
-        type="button"
-        disabled={disabled}
-        aria-label="Chèn code song song Python | C++"
-        aria-pressed={editor.isActive("codeParallel")}
-        className={toolbarBtnClass(editor.isActive("codeParallel"), disabled)}
-        onClick={() => insertCodeParallel(editor)}
-      >
-        <Columns2 className="size-3.5" />
-      </button>
+      {showCodeTools ? (
+        <>
+          {(
+            [
+              ["python", "Py", "Khối code Python"],
+              ["cpp", "C++", "Khối code C++"],
+            ] as const
+          ).map(([language, text, label]) => (
+            <button
+              key={language}
+              type="button"
+              disabled={disabled}
+              aria-label={label}
+              aria-pressed={codeLanguageActive(language)}
+              className={`${toolbarBtnClass(codeLanguageActive(language), disabled)} w-auto px-1.5 font-mono text-[11px] font-semibold`}
+              onClick={() => editor.chain().focus().toggleCodeBlock({ language }).run()}
+            >
+              {text}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label="Chèn code song song Python | C++"
+            aria-pressed={editor.isActive("codeParallel")}
+            className={toolbarBtnClass(editor.isActive("codeParallel"), disabled)}
+            onClick={() => insertCodeParallel(editor)}
+          >
+            <Columns2 className="size-3.5" />
+          </button>
+        </>
+      ) : null}
       {inTable ? (
         <span className="flex flex-wrap items-center gap-0.5" role="group" aria-label="Sửa bảng">
           {(
@@ -290,6 +359,53 @@ function MathEditorToolbar({
       <span className="ml-1 hidden text-[11px] text-text-muted sm:inline">
         Bấm vào công thức để sửa.
       </span>
+    </div>
+  );
+}
+
+/** Dải chọn màu chữ ngay dưới toolbar (cùng kiểu panel ảnh / công thức). */
+function TextColorPanel({
+  current,
+  onPick,
+}: {
+  current: TextColorKey | null;
+  onPick: (color: TextColorKey | null) => void;
+}) {
+  return (
+    <div
+      className="flex flex-wrap items-center gap-1 border-b border-border-default bg-bg-secondary/50 px-2 py-1.5"
+      role="group"
+      aria-label="Chọn màu chữ"
+    >
+      <button
+        type="button"
+        aria-pressed={current === null}
+        onClick={() => onPick(null)}
+        className={`${toolbarBtnClass(current === null, false)} w-auto gap-1.5 px-2 text-xs`}
+      >
+        <span
+          className="size-4 rounded-full border border-border-default bg-text-primary"
+          aria-hidden
+        />
+        Mặc định
+      </button>
+      {TEXT_COLORS.map(({ key, label }) => (
+        <button
+          key={key}
+          type="button"
+          aria-label={label}
+          title={label}
+          aria-pressed={current === key}
+          onClick={() => onPick(key)}
+          className={toolbarBtnClass(current === key, false)}
+        >
+          <span
+            className={`size-5 rounded-full ${current === key ? "ring-2 ring-primary ring-offset-1 ring-offset-bg-surface" : ""}`}
+            style={{ backgroundColor: textColorVar(key) }}
+            aria-hidden
+          />
+        </button>
+      ))}
     </div>
   );
 }
@@ -352,8 +468,12 @@ export default function MathRichTextEditor({
   disabled = false,
   fill = false,
   onUploadImage,
+  handleRef,
 }: MathRichTextEditorProps) {
   const onChangeRef = useRef(onChange);
+  // Người soạn đã đặt con trỏ trong editor chưa — chưa thì chèn cuối, không
+  // chèn vào đầu tài liệu (selection mặc định của ProseMirror).
+  const touchedRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // editorProps tạo một lần → dán / thả gọi qua ref để luôn dùng bản mới nhất.
   const dropImagesRef = useRef<
@@ -362,6 +482,7 @@ export default function MathRichTextEditor({
   const lastEmittedHtmlRef = useRef(value);
   const [mathDraft, setMathDraft] = useState<MathDraft | null>(null);
   const [imagePanelOpen, setImagePanelOpen] = useState(false);
+  const [colorPanelOpen, setColorPanelOpen] = useState(false);
 
   const takeImages = (view: EditorView, files: File[], pos: number | null) => {
     const drop = dropImagesRef.current;
@@ -463,6 +584,42 @@ export default function MathRichTextEditor({
         ? (files, pos) => void uploadImagesInto(editor, onUploadImage, files, pos)
         : null;
   }, [editor, onUploadImage]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const markTouched = () => {
+      touchedRef.current = true;
+    };
+    editor.on("focus", markTouched);
+    return () => {
+      editor.off("focus", markTouched);
+    };
+  }, [editor]);
+
+  useImperativeHandle(handleRef, () => {
+    /** Chỗ chèn: cuối tài liệu nếu chưa đặt con trỏ, không thì cuối vùng chọn. */
+    const insertPos = (ed: Editor): number => {
+      const { doc, selection } = ed.state;
+      if (!touchedRef.current) return doc.content.size;
+      return skipPastMarker(selection.$to, selection.to);
+    };
+    return {
+      insertTextAtCursor: (text: string) => {
+        if (!editor) return;
+        // Chưa đặt con trỏ → "end"; có → vị trí đã né dấu, không ghi đè vùng chọn.
+        const pos = touchedRef.current ? insertPos(editor) : "end";
+        editor
+          .chain()
+          .focus(pos)
+          .insertContent({ type: "text", text })
+          .run();
+      },
+      textBeforeInsertPoint: () => {
+        if (!editor) return "";
+        return editor.state.doc.textBetween(0, insertPos(editor), "\n", "\n");
+      },
+    };
+  }, [editor]);
 
   const [, setToolbarTick] = useState(0);
   useEffect(() => {
@@ -568,7 +725,18 @@ export default function MathRichTextEditor({
             ? fileInputRef.current?.click()
             : setImagePanelOpen((open) => !open)
         }
+        colorPanelOpen={colorPanelOpen && !disabled}
+        onColorClick={() => setColorPanelOpen((open) => !open)}
       />
+      {colorPanelOpen && !disabled ? (
+        <TextColorPanel
+          current={activeTextColor(editor)}
+          onPick={(color) => {
+            applyTextColor(editor, color);
+            setColorPanelOpen(false);
+          }}
+        />
+      ) : null}
       {onUploadImage ? (
         <input
           ref={fileInputRef}

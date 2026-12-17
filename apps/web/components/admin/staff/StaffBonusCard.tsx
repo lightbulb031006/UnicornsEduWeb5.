@@ -2,6 +2,7 @@
 
 import { TrashIcon } from "@heroicons/react/24/outline";
 import { formatCurrency } from "@/lib/class.helpers";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export type MockBonus = {
   id: string;
@@ -52,6 +53,8 @@ type Props = {
   canEdit?: boolean;
   allowCreate?: boolean;
   allowDelete?: boolean;
+  /** Ẩn nút xoá theo từng dòng (vd. khoản đã thanh toán với các trưởng). */
+  isRowDeletable?: (bonus: MockBonus) => boolean;
 };
 
 export default function StaffBonusCard({
@@ -66,11 +69,27 @@ export default function StaffBonusCard({
   canEdit,
   allowCreate,
   allowDelete,
+  isRowDeletable,
 }: Props) {
   const canEditBonus = canEdit ?? canManage;
   const canCreateBonus = allowCreate ?? canManage;
   const canDeleteBonus = allowDelete ?? canManage;
   const isInteractive = canEditBonus && Boolean(onEditBonus);
+  const showDelete = (bonus: MockBonus) =>
+    canDeleteBonus &&
+    Boolean(onDeleteBonus) &&
+    (isRowDeletable?.(bonus) ?? true);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+
+  const requestDeleteBonus = async (bonusId: string) => {
+    const ok = await confirm({
+      title: "Xóa thưởng này?",
+      description: "Khoản thưởng sẽ bị xóa khỏi danh sách của nhân sự.",
+      confirmLabel: "Xóa",
+      variant: "destructive",
+    });
+    if (ok) onDeleteBonus?.(bonusId);
+  };
 
   return (
     <section
@@ -158,14 +177,12 @@ export default function StaffBonusCard({
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <span className="font-semibold tabular-nums text-text-primary">{formatCurrency(b.amount)}</span>
-                    {canDeleteBonus && onDeleteBonus ? (
+                    {showDelete(b) ? (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (window.confirm("Bạn có chắc muốn xóa thưởng này?")) {
-                            onDeleteBonus(b.id);
-                          }
+                          void requestDeleteBonus(b.id);
                         }}
                         className="inline-flex size-8 items-center justify-center rounded-full border border-transparent text-text-muted opacity-100 transition-[opacity,border-color,background-color,color] hover:border-error/25 hover:bg-error/10 hover:text-error focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus sm:opacity-0 sm:group-hover/bonus-item:opacity-100 sm:group-focus-within/bonus-item:opacity-100"
                         aria-label={`Xóa thưởng ${b.workType}`}
@@ -239,14 +256,12 @@ export default function StaffBonusCard({
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end">
-                          {canDeleteBonus && onDeleteBonus ? (
+                          {showDelete(b) ? (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (window.confirm("Bạn có chắc muốn xóa thưởng này?")) {
-                                  onDeleteBonus(b.id);
-                                }
+                                void requestDeleteBonus(b.id);
                               }}
                               className="inline-flex size-8 items-center justify-center rounded-full border border-transparent text-text-muted opacity-0 transition-[opacity,border-color,background-color,color] hover:border-error/25 hover:bg-error/10 hover:text-error focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus group-hover/bonus-item:opacity-100 group-focus-within/bonus-item:opacity-100"
                               aria-label={`Xóa thưởng ${b.workType}`}
@@ -278,6 +293,7 @@ export default function StaffBonusCard({
           </div>
         )}
       </div>
+      {confirmDialog}
     </section>
   );
 }

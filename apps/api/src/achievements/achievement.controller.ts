@@ -273,9 +273,10 @@ export class StaffAchievementController {
 @ApiCookieAuth('access_token')
 @Controller('student/:studentId/achievements')
 @Roles(UserRole.admin)
-// Mutations (create/update/delete/upload/reorder) stay admin + assistant only;
-// customer_care/accountant/accountant_income can view (see the `list()` override) but not edit.
-@AllowStaffRolesOnAdminRoutes(SALE_CS_HEAD_ROLE)
+// Mutations (create/update/delete/upload/reorder): Admin, Trưởng phòng Sale & CSKH
+// và CSKH (12/2026 — CSKH chỉ học sinh mình đang chăm sóc, chặn ở
+// `assertCanEditStudentAchievements`). accountant_income chỉ xem (xem `list()`).
+@AllowStaffRolesOnAdminRoutes(SALE_CS_HEAD_ROLE, StaffRole.customer_care)
 export class StudentAchievementController {
   constructor(private readonly achievementService: AchievementService) {}
 
@@ -302,10 +303,16 @@ export class StudentAchievementController {
   @ApiParam({ name: 'studentId', description: 'Student id (UNIST-…)' })
   @ApiBody({ type: CreateStudentAchievementDto })
   @ApiResponse({ status: 201, description: 'Created achievement.' })
-  create(
+  @ApiResponse({ status: 404, description: 'Student out of CSKH scope.' })
+  async create(
+    @CurrentUser() user: JwtPayload,
     @Param('studentId', new ParseStudentIdPipe()) studentId: string,
     @Body() body: CreateStudentAchievementDto,
   ) {
+    await this.achievementService.assertCanEditStudentAchievements(studentId, {
+      userId: user.id,
+      roleType: user.roleType,
+    });
     return this.achievementService.createStudentAchievement(studentId, body);
   }
 
@@ -314,11 +321,16 @@ export class StudentAchievementController {
   @ApiParam({ name: 'studentId', description: 'Student id (UNIST-…)' })
   @ApiParam({ name: 'achievementId', description: 'Achievement UUID' })
   @ApiBody({ type: UpdateStudentAchievementDto })
-  update(
+  async update(
+    @CurrentUser() user: JwtPayload,
     @Param('studentId', new ParseStudentIdPipe()) studentId: string,
     @Param('achievementId', ParseUUIDPipe) achievementId: string,
     @Body() body: UpdateStudentAchievementDto,
   ) {
+    await this.achievementService.assertCanEditStudentAchievements(studentId, {
+      userId: user.id,
+      roleType: user.roleType,
+    });
     return this.achievementService.updateStudentAchievement(
       studentId,
       achievementId,
@@ -331,10 +343,15 @@ export class StudentAchievementController {
   @ApiOperation({ summary: 'Delete student achievement' })
   @ApiParam({ name: 'studentId', description: 'Student id (UNIST-…)' })
   @ApiParam({ name: 'achievementId', description: 'Achievement UUID' })
-  remove(
+  async remove(
+    @CurrentUser() user: JwtPayload,
     @Param('studentId', new ParseStudentIdPipe()) studentId: string,
     @Param('achievementId', ParseUUIDPipe) achievementId: string,
   ) {
+    await this.achievementService.assertCanEditStudentAchievements(studentId, {
+      userId: user.id,
+      roleType: user.roleType,
+    });
     return this.achievementService.deleteStudentAchievement(
       studentId,
       achievementId,
@@ -345,10 +362,15 @@ export class StudentAchievementController {
   @ApiOperation({ summary: 'Reorder student achievements' })
   @ApiParam({ name: 'studentId', description: 'Student id (UNIST-…)' })
   @ApiBody({ type: ReorderAchievementsDto })
-  reorder(
+  async reorder(
+    @CurrentUser() user: JwtPayload,
     @Param('studentId', new ParseStudentIdPipe()) studentId: string,
     @Body() body: ReorderAchievementsDto,
   ) {
+    await this.achievementService.assertCanEditStudentAchievements(studentId, {
+      userId: user.id,
+      roleType: user.roleType,
+    });
     return this.achievementService.reorderStudentAchievements(studentId, body);
   }
 
@@ -366,12 +388,17 @@ export class StudentAchievementController {
       properties: { image: { type: 'string', format: 'binary' } },
     },
   })
-  uploadImage(
+  async uploadImage(
+    @CurrentUser() user: JwtPayload,
     @Param('studentId', new ParseStudentIdPipe()) studentId: string,
     @Param('achievementId', ParseUUIDPipe) achievementId: string,
     @UploadedFile()
     file?: { buffer: Buffer; mimetype: string; size: number },
   ) {
+    await this.achievementService.assertCanEditStudentAchievements(studentId, {
+      userId: user.id,
+      roleType: user.roleType,
+    });
     return this.achievementService.uploadStudentAchievementImage(
       studentId,
       achievementId,
@@ -384,10 +411,15 @@ export class StudentAchievementController {
   @ApiOperation({ summary: 'Clear student achievement proof image' })
   @ApiParam({ name: 'studentId', description: 'Student id (UNIST-…)' })
   @ApiParam({ name: 'achievementId', description: 'Achievement UUID' })
-  deleteImage(
+  async deleteImage(
+    @CurrentUser() user: JwtPayload,
     @Param('studentId', new ParseStudentIdPipe()) studentId: string,
     @Param('achievementId', ParseUUIDPipe) achievementId: string,
   ) {
+    await this.achievementService.assertCanEditStudentAchievements(studentId, {
+      userId: user.id,
+      roleType: user.roleType,
+    });
     return this.achievementService.deleteStudentAchievementImage(
       studentId,
       achievementId,

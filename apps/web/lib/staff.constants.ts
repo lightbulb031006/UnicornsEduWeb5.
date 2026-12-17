@@ -23,3 +23,13 @@ export const ROLE_LABELS: Record<string, string> = {
   training_head: "Trưởng ban Đào tạo",
   sale: "Sale",
 };
+
+/**
+ * Role trưởng được tạo nhân sự (`POST /users/staff`) — khớp
+ * `STAFF_CREATOR_HEAD_ROLES` ở `apps/api/src/common/staff-role-policy.ts`.
+ */
+export const STAFF_CREATOR_HEAD_ROLES: readonly string[] = [
+  "sale_customer_care_head",
+  "training_head",
+  "lesson_plan_head",
+];

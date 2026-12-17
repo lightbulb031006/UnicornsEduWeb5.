@@ -3,6 +3,8 @@ import { StaffRole } from 'generated/enums';
 import {
   assertSaleCsHeadCanChangeAccountHandle,
   assertSaleCsHeadCanEditProfile,
+  assertSaleCsHeadCanManageBonuses,
+  canSaleCsHeadManageBonuses,
   canSaleCsHeadChangeAccountHandle,
   assertSaleCsHeadCanLockAccount,
   canSaleCsHeadEditProfile,
@@ -245,5 +247,35 @@ describe('assertSaleCsHeadCanChangeAccountHandle (16/11)', () => {
         targetRoles: [StaffRole.sale],
       }),
     ).toThrow(ForbiddenException);
+  });
+});
+
+describe('assertSaleCsHeadCanManageBonuses', () => {
+  it('cho chỉnh thưởng/phạt thành viên đội', () => {
+    const target = { ...base, targetRoles: [StaffRole.sale] };
+    expect(() => assertSaleCsHeadCanManageBonuses(target)).not.toThrow();
+    expect(canSaleCsHeadManageBonuses(target)).toBe(true);
+  });
+
+  it.each([['ngoài đội', [StaffRole.teacher]], ...PRIVILEGED_CASES])(
+    'chặn chỉnh thưởng %s',
+    (_label, targetRoles) => {
+      expect(() =>
+        assertSaleCsHeadCanManageBonuses({ ...base, targetRoles }),
+      ).toThrow(ForbiddenException);
+      expect(canSaleCsHeadManageBonuses({ ...base, targetRoles })).toBe(false);
+    },
+  );
+
+  it('chặn tự thưởng cho chính mình', () => {
+    const self = {
+      ...base,
+      targetStaffId: 'HEAD',
+      targetRoles: [StaffRole.sale],
+    };
+    expect(() => assertSaleCsHeadCanManageBonuses(self)).toThrow(
+      ForbiddenException,
+    );
+    expect(canSaleCsHeadManageBonuses(self)).toBe(false);
   });
 });

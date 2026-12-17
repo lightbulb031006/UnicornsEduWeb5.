@@ -1096,9 +1096,16 @@ export class UserProfileController {
       },
       orderBy: { date: 'desc' },
     });
+    const classRow = await this.prisma.class.findUnique({
+      where: { id: classId },
+      select: { course: { select: { recordSessions: true } } },
+    });
+    const recordingEnabled = classRow?.course.recordSessions ?? false;
     return withSessionOrdinals(
       this.prisma,
-      sessions.map(redactSessionRecording),
+      sessions.map((session) =>
+        redactSessionRecording(session, recordingEnabled),
+      ),
     );
   }
 

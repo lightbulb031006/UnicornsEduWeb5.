@@ -24,6 +24,7 @@ import { ChevronDown, Headphones, Layers } from "lucide-react";
 import { questionExcerpt } from "@/lib/question-excerpt";
 import SetContentPreview from "@/components/admin/question-bank/SetContentPreview";
 import ProtectedVideoSyncStatus from "@/components/admin/ProtectedVideoSyncStatus";
+import { QuizCompoundPanel } from "@/components/course-workspace/QuizCompoundPanel";
 
 type QuizLink = { questionId: string; question: { sharedMaterial?: { id: string } | null } };
 
@@ -344,6 +345,21 @@ export function TheoryLessonEditor({
           </div>
         )}
       </div>
+
+      {appConfig?.compoundQuestions && linkedReady ? (
+        <div className="shrink-0">
+          <QuizCompoundPanel
+            lessonId={lesson.id}
+            quizzes={linkedQuizzes}
+            canEdit={canEdit}
+            onChanged={() =>
+              queryClient.invalidateQueries({
+                queryKey: courseKeys.lessonQuizzes(lesson.id),
+              })
+            }
+          />
+        </div>
+      ) : null}
 
       {canEdit ? (
         <div className="flex shrink-0 justify-end">

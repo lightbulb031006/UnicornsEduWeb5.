@@ -4,12 +4,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   AttendanceStatus,
   ClassPricingMode,
   ClassStatus,
+  ClassUniojLinkMode,
   StaffRole,
   StaffStatus,
   StudentClassStatus,
@@ -50,11 +52,11 @@ import {
   grantTrainingRoleForManager,
   resolveTrainingManagerAssignment,
 } from 'src/training-manager/training-manager-assignment';
+import { assertTrainingManagerRateRequired } from 'src/training-manager/class-manager-allowance-policy';
 import {
   assertCreateClassAllowed,
   assertUpdateClassBasicInfoAllowed,
 } from './class-write-field-policy';
-import { assertTeacherPayUpdateExcludesOwnPay } from './class-teacher-pay-policy';
 import {
   StaffOperationsAccessService,
   isTrainingHeadActor,
@@ -112,6 +114,7 @@ import {
   redactClassForTrainingManagerView,
   redactClassListForAccountantView,
   redactClassListForTrainingManagerView,
+  redactClassListItemForCustomerCareView,
   redactClassStudentWalletBalances,
   redactOtherTeachersIncome,
   resolveAccountantFinanceView,
@@ -128,8 +131,18 @@ import {
   resolveLiveSessionAllowanceSnapshots,
   resolveTeacherScaleAmountVnd,
 } from 'src/session/session-allowance.util';
-import { computeTrainingManagerSessionSnapshot } from 'src/training-manager/training-manager.utils';
+import {
+  computeTrainingManagerSessionSnapshot,
+  normalizeTrainingManagerRatePercent,
+} from 'src/training-manager/training-manager.utils';
 import { SessionTrialCatchUpService } from '../session/session-trial-catch-up.service';
+import { UniojStudentSyncService } from 'src/unioj-student-sync/unioj-student-sync.service';
+import { StudentAccessSyncService } from 'src/student-access-sync/student-access-sync.service';
+import {
+  normalizeUniojOrganizationUrls,
+  UNIOJ_MAX_ORGANIZATIONS_PER_CLASS,
+  UNIOJ_ORGANIZATION_URL_RULE,
+} from 'src/unioj-student-sync/unioj-student-sync.events';
 import { syncLessonPlanHeadCommissions } from 'src/payroll/lesson-plan-head-commission.util';
 
 /** `0` is stored as unlimited (same semantics as `null`) across SQL aggregates. */
@@ -231,7 +244,112 @@ export class ClassService {
     private readonly actionHistoryService: ActionHistoryService,
     private readonly calendarService: CalendarService,
     private readonly sessionTrialCatchUpService: SessionTrialCatchUpService,
+    @Optional()
+    private readonly uniojStudentSync?: UniojStudentSyncService,
+    @Optional()
+    private readonly studentAccessSync?: StudentAccessSyncService,
   ) {}
+
+  /**
+   * Ghi lệnh đồng bộ quyền đối tác (UNIOJ + Moodle) cho mọi học sinh từng có mặt trong lớp
+   * (kể cả vừa bị bỏ khỏi lớp). Gọi trong transaction, sau khi đã ghi thay đổi.
+   * `only: 'unioj'` khi thay đổi chỉ ảnh hưởng quyền OJ (Liên kết OJ của lớp).
+   */
+  private async enqueueStudentAccessForClass(
+    tx: Prisma.TransactionClient,
+    classId: string,
+    only?: 'unioj',
+  ): Promise<void> {
+    const sync =
+      only === 'unioj' ? this.uniojStudentSync : this.studentAccessSync;
+    const enabled =
+      only === 'unioj'
+        ? this.uniojStudentSync?.enabled
+        : this.studentAccessSync?.anyEnabled;
+    if (!sync || !enabled) return;
+    const rows = await tx.studentClass.findMany({
+      where: { classId },
+      select: { studentId: true },
+    });
+    await sync.enqueueAccessSync(
+      tx,
+      rows.map((row) => row.studentId),
+    );
+  }
+
+  /**
+   * **Liên kết OJ** của lớp (instance IT): `role` | `organization` (kèm ≥ 1 link lớp OJ; Combo PRE
+   * = nhiều lớp OJ, 09/12/2026). Khoá tắt Liên kết OJ (THPTQG) thì cài đặt này bị bỏ qua. Đổi xong
+   * đồng bộ lại quyền UNIOJ của học sinh trong lớp.
+   * `organization_url` (một link) là dạng cũ, vẫn nhận cho web bản trước còn cache.
+   */
+  async updateClassUniojLink(
+    id: string,
+    dto: {
+      mode: ClassUniojLinkMode;
+      organization_urls?: string[] | null;
+      organization_url?: string | null;
+    },
+    auditActor?: ActionHistoryActor,
+  ) {
+    let organizationUrls: string[] = [];
+    if (dto.mode === ClassUniojLinkMode.organization) {
+      const rawUrls = dto.organization_urls ?? [dto.organization_url];
+      const { urls, invalid } = normalizeUniojOrganizationUrls(rawUrls);
+      if (invalid.length > 0) {
+        throw new BadRequestException(
+          `${UNIOJ_ORGANIZATION_URL_RULE} Link sai: ${invalid.join(', ')}`,
+        );
+      }
+      if (urls.length === 0) {
+        throw new BadRequestException(
+          `Lớp liên kết lớp trên OJ phải có ít nhất 1 link. ${UNIOJ_ORGANIZATION_URL_RULE}`,
+        );
+      }
+      if (urls.length > UNIOJ_MAX_ORGANIZATIONS_PER_CLASS) {
+        throw new BadRequestException(
+          `Tối đa ${UNIOJ_MAX_ORGANIZATIONS_PER_CLASS} lớp OJ cho một lớp.`,
+        );
+      }
+      organizationUrls = urls;
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const before = await tx.class.findUnique({
+        where: { id },
+        select: { id: true, uniojLinkMode: true, uniojOrganizationUrls: true },
+      });
+      if (!before) {
+        throw new NotFoundException('Class not found');
+      }
+      const after = await tx.class.update({
+        where: { id },
+        data: {
+          uniojLinkMode: dto.mode,
+          uniojOrganizationUrls: organizationUrls,
+        },
+        select: { id: true, uniojLinkMode: true, uniojOrganizationUrls: true },
+      });
+      const changed =
+        before.uniojLinkMode !== after.uniojLinkMode ||
+        before.uniojOrganizationUrls.join('\n') !==
+          after.uniojOrganizationUrls.join('\n');
+      if (changed) {
+        await this.enqueueStudentAccessForClass(tx, id, 'unioj');
+        if (auditActor) {
+          await this.actionHistoryService.recordUpdate(tx, {
+            actor: auditActor,
+            entityType: 'class',
+            entityId: id,
+            description: 'Cập nhật liên kết OJ của lớp',
+            beforeValue: before,
+            afterValue: after,
+          });
+        }
+      }
+      return after;
+    });
+  }
 
   private readonly logger = new Logger(ClassService.name);
 
@@ -336,6 +454,13 @@ export class ClassService {
 
   private shouldScopeStaffClassesToTrainingManager(roles: string[]) {
     return hasTrainingAccess(roles) && !this.hasElevatedClassAccess(roles);
+  }
+
+  private shouldScopeStaffClassesToCustomerCare(roles: string[]) {
+    return (
+      roles.includes(StaffRole.customer_care) &&
+      !this.hasElevatedClassAccess(roles)
+    );
   }
 
   /**
@@ -903,6 +1028,8 @@ export class ClassService {
       courseId?: string;
       teacherId?: string;
       trainingManagerStaffId?: string;
+      /** CSKH: lớp có học sinh mình chăm sóc (cùng luật mở chi tiết lớp). */
+      customerCareStaffId?: string;
     },
   ) {
     const parsedPage = Number(query.page);
@@ -919,6 +1046,7 @@ export class ClassService {
     const courseId = query.courseId?.trim();
     const teacherId = query.teacherId?.trim();
     const trainingManagerStaffId = query.trainingManagerStaffId?.trim();
+    const customerCareStaffId = query.customerCareStaffId?.trim();
 
     const statusFilter: ClassStatus | undefined =
       normalizedStatus === ClassStatus.running
@@ -941,6 +1069,23 @@ export class ClassService {
     const trainingManagerWhere = trainingManagerStaffId
       ? { trainingManagerStaffId }
       : undefined;
+    // Khớp `resolveClassAccess` (mode customer_care): mọi membership, kể cả học sinh đã rời lớp.
+    const customerCareWhere = customerCareStaffId
+      ? {
+          students: {
+            some: {
+              student: {
+                customerCareServices: { is: { staffId: customerCareStaffId } },
+              },
+            },
+          },
+        }
+      : undefined;
+    const scopeWheres = [
+      teacherWhere,
+      trainingManagerWhere,
+      customerCareWhere,
+    ].filter((item) => item !== undefined);
 
     const where = {
       ...(trimmedSearch
@@ -953,10 +1098,11 @@ export class ClassService {
         : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
       ...(courseId ? { courseId } : {}),
-      // Kiêm gia sư + Ban Đào Tạo: lớp mình dạy HOẶC lớp mình quản lý.
-      ...(teacherWhere && trainingManagerWhere
-        ? { OR: [teacherWhere, trainingManagerWhere] }
-        : { ...teacherWhere, ...trainingManagerWhere }),
+      // Kiêm nhiều vai (gia sư / Ban Đào Tạo / CSKH): lớp mình dạy HOẶC quản lý
+      // HOẶC có học sinh mình chăm sóc.
+      ...(scopeWheres.length > 1
+        ? { OR: scopeWheres }
+        : (scopeWheres[0] ?? {})),
     };
 
     const total = await this.prisma.class.count({ where });
@@ -1243,12 +1389,16 @@ export class ClassService {
     },
   ) {
     const { scope, ...listQuery } = query;
-    const actor = await this.staffOperationsAccess.resolveActor(
+    // 08/12/2026: CSKH cũng xem danh sách lớp (lớp có học sinh mình chăm sóc).
+    const actor = await this.staffOperationsAccess.resolveClassViewerActor(
       userId,
       roleType,
     );
     const scopeToTrainingManager =
       this.shouldScopeStaffClassesToTrainingManager(actor.roles);
+    const scopeToCustomerCare = this.shouldScopeStaffClassesToCustomerCare(
+      actor.roles,
+    );
     const managedOnly = scope === 'managed' && scopeToTrainingManager;
     // #277: Trưởng ban Đào tạo thấy **mọi lớp** (không học phí); `managed`
     // vẫn lọc về lớp mình quản lý.
@@ -1266,6 +1416,9 @@ export class ClassService {
             ...(scopeToTrainingManager
               ? { trainingManagerStaffId: actor.id }
               : {}),
+            ...(!managedOnly && scopeToCustomerCare
+              ? { customerCareStaffId: actor.id }
+              : {}),
           }),
     });
 
@@ -1276,7 +1429,7 @@ export class ClassService {
     );
 
     const isTeacherScoped = this.shouldScopeStaffClassesToTeacher(actor.roles);
-    if (!scopeToTrainingManager && !isTeacherScoped) {
+    if (!scopeToTrainingManager && !isTeacherScoped && !scopeToCustomerCare) {
       return accountantScoped;
     }
 
@@ -1289,11 +1442,22 @@ export class ClassService {
     }
     return {
       ...tuitionHidden,
-      data: tuitionHidden.data.map((item) =>
-        item.trainingManagerStaffId === actor.id
-          ? item
-          : redactOtherTeachersIncome(item, actor.id),
-      ),
+      data: tuitionHidden.data.map((item) => {
+        if (item.trainingManagerStaffId === actor.id) {
+          return item;
+        }
+        const otherIncomeHidden = redactOtherTeachersIncome(item, actor.id);
+        if (!scopeToCustomerCare) {
+          return otherIncomeHidden;
+        }
+        // 08/12/2026: CSKH không thấy tỷ lệ trợ cấp QLL (trừ lớp mình dạy, như gia sư).
+        const teachesClass =
+          isTeacherScoped &&
+          (item.teachers ?? []).some((teacher) => teacher.id === actor.id);
+        return teachesClass
+          ? otherIncomeHidden
+          : redactClassListItemForCustomerCareView(otherIncomeHidden);
+      }),
     };
   }
 
@@ -1658,8 +1822,17 @@ export class ClassService {
       });
 
       // #274: giao Quản lý lớp ngay khi tạo (cùng kiểm tra với
-      // PATCH /class/:id/training-manager); % trợ cấp quản lý vẫn chỉ Admin.
+      // PATCH /class/:id/training-manager). % trợ cấp quản lý: Admin + Trưởng
+      // ban Đào tạo (`assertCreateClassAllowed` đã 403 role khác). Có quản lý
+      // thì % phải > 0.
       const trainingManagerStaffId = data.training_manager_staff_id ?? null;
+      const trainingManagerRatePercent = normalizeTrainingManagerRatePercent(
+        data.training_manager_rate_percent,
+      );
+      assertTrainingManagerRateRequired(
+        trainingManagerStaffId,
+        trainingManagerRatePercent,
+      );
       const trainingManagerAssignment = trainingManagerStaffId
         ? await resolveTrainingManagerAssignment(tx, trainingManagerStaffId)
         : null;
@@ -1668,6 +1841,9 @@ export class ClassService {
         data: {
           id: generateClassId(),
           ...(trainingManagerStaffId ? { trainingManagerStaffId } : {}),
+          ...(trainingManagerRatePercent != null
+            ? { trainingManagerRatePercent }
+            : {}),
           name: data.name,
           courseId: resolved.courseId,
           status: data.status,
@@ -1754,6 +1930,7 @@ export class ClassService {
             studentId,
           })),
         );
+        await this.enqueueStudentAccessForClass(tx, createdClass.id);
       }
 
       const detail = await this.getClassDetailSnapshot(tx, createdClass.id);
@@ -1812,7 +1989,7 @@ export class ClassService {
   async updateClass(data: UpdateClassDto, auditActor?: ActionHistoryActor) {
     const existingClass = await this.prisma.class.findUnique({
       where: { id: data.id },
-      select: { id: true },
+      select: { id: true, courseId: true },
     });
 
     if (!existingClass) {
@@ -2039,6 +2216,13 @@ export class ClassService {
         tx,
         lockStudentIds.map((studentId) => ({ classId: data.id, studentId })),
       );
+      // Đổi khoá cũng đổi quyền OJ (khoá có thể tắt Liên kết OJ, vd THPTQG).
+      const courseChanged =
+        data.course_id !== undefined &&
+        data.course_id !== existingClass.courseId;
+      if (data.student_ids !== undefined || courseChanged) {
+        await this.enqueueStudentAccessForClass(tx, data.id);
+      }
 
       const classRecord = await tx.classTeacher.findMany({
         where: {
@@ -2160,7 +2344,7 @@ export class ClassService {
   ) {
     const existing = await this.prisma.class.findUnique({
       where: { id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, courseId: true },
     });
     if (!existing) {
       throw new NotFoundException('Class not found');
@@ -2255,6 +2439,10 @@ export class ClassService {
         where: { id },
         data,
       });
+      // Đổi khoá cũng đổi quyền OJ (khoá có thể tắt Liên kết OJ, vd THPTQG).
+      if (dto.course_id !== undefined && dto.course_id !== existing.courseId) {
+        await this.enqueueStudentAccessForClass(tx, id);
+      }
 
       const afterValue = await this.getClassAuditSnapshot(tx, id);
       if (!afterValue) {
@@ -2876,15 +3064,14 @@ export class ClassService {
   /**
    * Ban Đào Tạo (quản lý lớp): chỉnh mức trợ cấp/scale mặc định của lớp và
    * trợ cấp/scale/% vận hành của gia sư đã có trong lớp, trong 1 transaction.
-   * `lockedTeacherId` = staff id của quản lý lớp — không được sửa phần lương
-   * của chính mình (#276: dòng của mình + mức mặc định lớp mà mình đang kế
-   * thừa, xem `class-teacher-pay-policy.ts`).
+   * Quản lý lớp / Trưởng ban Đào tạo sửa được cả dòng lương của chính mình và
+   * mức mặc định lớp mình đang kế thừa (đã bỏ luật khoá «lương của chính mình»
+   * của #276/#277 — 13/12/2026). Quyền theo lớp kiểm ở controller.
    * Không đụng tới buổi đã tạo (buổi snapshot tiền lúc tạo).
    */
   async updateClassTeacherPay(
     id: string,
     dto: UpdateClassTeacherPayDto,
-    options: { lockedTeacherId?: string | null } = {},
     auditActor?: ActionHistoryActor,
   ) {
     const existing = await this.prisma.class.findUnique({
@@ -2895,10 +3082,6 @@ export class ClassService {
           select: {
             teacherId: true,
             operatingDeductionRatePercent: true,
-            customAllowance: true,
-            customAllowancePerSession: true,
-            customScaleAmount: true,
-            status: true,
           },
         },
       },
@@ -2916,17 +3099,6 @@ export class ClassService {
     ) {
       throw new BadRequestException('Không có thay đổi lương nào để lưu.');
     }
-
-    const lockedTeacherId = options.lockedTeacherId ?? null;
-    assertTeacherPayUpdateExcludesOwnPay(
-      dto,
-      lockedTeacherId,
-      lockedTeacherId
-        ? existing.teachers.find(
-            (teacher) => teacher.teacherId === lockedTeacherId,
-          )
-        : null,
-    );
 
     const existingRateByTeacherId = new Map(
       existing.teachers.map((teacher) => [
@@ -3548,6 +3720,7 @@ export class ClassService {
           normalizedStudentIds.map((studentId) => ({ classId: id, studentId })),
         );
       }
+      await this.enqueueStudentAccessForClass(tx, id);
 
       const afterValue = await this.getClassAuditSnapshot(tx, id);
       if (!afterValue) {
@@ -3597,6 +3770,7 @@ export class ClassService {
         where: { classId: id, status: StudentClassStatus.active },
         data: { status: StudentClassStatus.inactive },
       });
+      await this.enqueueStudentAccessForClass(tx, id);
       await tx.classTeacher.updateMany({
         where: this.getActiveClassTeacherWhere(id),
         data: { status: 'inactive' },

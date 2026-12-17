@@ -57,11 +57,16 @@ export class LessonQuizController {
     @Param('lessonId') lessonId: string,
     @Body() dto: LessonQuizLinkDto,
   ): Promise<void> {
-    return this.quizService.linkQuizQuestions(lessonId, dto.questionIds, {
-      userId: user.id,
-      userEmail: user.email,
-      roleType: user.roleType,
-    });
+    return this.quizService.linkQuizQuestions(
+      lessonId,
+      dto.questionIds,
+      {
+        userId: user.id,
+        userEmail: user.email,
+        roleType: user.roleType,
+      },
+      dto.compoundId ?? null,
+    );
   }
 
   @Post('sets')

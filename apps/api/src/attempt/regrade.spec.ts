@@ -1,7 +1,10 @@
 jest.mock('../../generated/client', () => ({}));
 
 import { AttemptScoring, QuestionSlot, QuestionType } from 'generated/enums';
-import { regradeQuestionAnswerKey } from './regrade';
+import {
+  regradeQuestionAnswerKey,
+  syncBlankExplanationSnapshots,
+} from './regrade';
 
 function answer(over: Record<string, unknown>) {
   return {
@@ -276,5 +279,28 @@ describe('regradeQuestionAnswerKey', () => {
       where: { id: 'y' },
       data: { correctIndex: 0, tfAnswerKey: [false, false, true, true] },
     });
+  });
+});
+
+describe('syncBlankExplanationSnapshots', () => {
+  it('ghi giải thích vào snapshot cùng số ô, bỏ qua snapshot khác số ô, không chấm lại', async () => {
+    const tx = makeTx(
+      [],
+      [
+        { id: 'same', blankAnswerKey: [['a'], ['b']] },
+        { id: 'old', blankAnswerKey: [['a']] },
+      ],
+    );
+    const n = await syncBlankExplanationSnapshots(tx as never, 'q', [
+      'vì A',
+      '',
+    ]);
+    expect(n).toBe(1);
+    expect(tx.attemptAnswer.update).toHaveBeenCalledTimes(1);
+    expect(tx.attemptAnswer.update).toHaveBeenCalledWith({
+      where: { id: 'same' },
+      data: { blankExplanations: ['vì A', ''] },
+    });
+    expect(tx.attempt.findMany).not.toHaveBeenCalled();
   });
 });

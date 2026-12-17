@@ -131,6 +131,7 @@ import {
 } from '../class/survey-requirement';
 import { normalizeCustomerCareProfitPercent } from '../customer-care/customer-care-profit-percent';
 import { isUniqueConstraintOn } from '../common/prisma-unique-error';
+import { ACTIVE_STANDING_TEACHER } from '../class/standing-teacher-filter';
 import { releaseCustomerCareAssignmentsOnRoleRemovalInTx } from '../customer-care/customer-care-role-release';
 
 /** Prisma expects DateTime; normalize date-only string (YYYY-MM-DD) to Date. */
@@ -755,14 +756,14 @@ export class StaffService {
     const runningClasses = await this.prisma.class.findMany({
       where: {
         status: 'running',
-        teachers: { some: { teacherId: staffId } },
+        teachers: { some: { teacherId: staffId, ...ACTIVE_STANDING_TEACHER } },
       },
       select: {
         id: true,
         name: true,
         sessions: FIRST_SESSION_SELECT,
         teachers: {
-          where: { teacherId: staffId },
+          where: { teacherId: staffId, ...ACTIVE_STANDING_TEACHER },
           select: { createdAt: true },
         },
       },

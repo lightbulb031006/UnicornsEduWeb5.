@@ -58,6 +58,35 @@ export class ProtectedVideoService {
     );
   }
 
+  /**
+   * Recording buổi học: chỉ gửi worker khi khoá của lớp bật «Ghi hình buổi học»
+   * (`courses.record_sessions`). Khoá tắt thì link vẫn lưu ở buổi, không vào kho video.
+   */
+  trackSessionRecording(
+    classId: string,
+    url: string | null | undefined,
+  ): void {
+    if (!extractYouTubeId(url)) return;
+    void this.isSessionRecordingEnabled(classId)
+      .then((enabled) => {
+        if (enabled) this.track(url);
+      })
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `trackSessionRecording ${classId} failed: ${String(error)}`,
+        ),
+      );
+  }
+
+  /** Khoá của lớp có bật ghi hình buổi học không (lớp không tồn tại → false). */
+  async isSessionRecordingEnabled(classId: string): Promise<boolean> {
+    const row = await this.prisma.class.findUnique({
+      where: { id: classId },
+      select: { course: { select: { recordSessions: true } } },
+    });
+    return row?.course.recordSessions ?? false;
+  }
+
   private async enqueue(youtubeId: string): Promise<void> {
     const row = await this.prisma.protectedVideo.upsert({
       where: { youtubeId },

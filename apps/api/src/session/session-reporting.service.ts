@@ -99,6 +99,28 @@ export class SessionReportingService {
     },
   } as const;
 
+  /**
+   * Gắn `recordingEnabled` = khoá của lớp bật «Ghi hình buổi học». FE dùng để ẩn
+   * trạng thái đồng bộ / nút «Thử lại» Video bảo vệ ở buổi thuộc khoá không ghi hình.
+   */
+  private async withRecordingEnabled<T extends { classId: string }>(
+    sessions: T[],
+  ): Promise<Array<T & { recordingEnabled: boolean }>> {
+    const classIds = [...new Set(sessions.map((session) => session.classId))];
+    if (classIds.length === 0) return [];
+    const classes = await this.prisma.class.findMany({
+      where: { id: { in: classIds } },
+      select: { id: true, course: { select: { recordSessions: true } } },
+    });
+    const enabled = new Map(
+      classes.map((row) => [row.id, row.course.recordSessions]),
+    );
+    return sessions.map((session) => ({
+      ...session,
+      recordingEnabled: enabled.get(session.classId) ?? false,
+    }));
+  }
+
   private withDerivedTeacherFullName<
     T extends {
       teacher: {
@@ -133,7 +155,9 @@ export class SessionReportingService {
 
     return withSessionOrdinals(
       this.prisma,
-      sessions.map((session) => this.withDerivedTeacherFullName(session)),
+      await this.withRecordingEnabled(
+        sessions.map((session) => this.withDerivedTeacherFullName(session)),
+      ),
     );
   }
 
@@ -169,7 +193,9 @@ export class SessionReportingService {
 
     const mappedSessions = await withSessionOrdinals(
       this.prisma,
-      sessions.map((session) => this.withDerivedTeacherFullName(session)),
+      await this.withRecordingEnabled(
+        sessions.map((session) => this.withDerivedTeacherFullName(session)),
+      ),
     );
 
     // #277: Ban Đào tạo xem lịch sử buổi — không học phí / vận hành. 14/11:
@@ -292,7 +318,9 @@ export class SessionReportingService {
 
     return withSessionOrdinals(
       this.prisma,
-      sessions.map((session) => this.withDerivedTeacherFullName(session)),
+      await this.withRecordingEnabled(
+        sessions.map((session) => this.withDerivedTeacherFullName(session)),
+      ),
     );
   }
 

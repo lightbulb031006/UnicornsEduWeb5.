@@ -1,7 +1,47 @@
+import type { StudentMoodleSync } from "./moodle-student-sync.dto";
 import type { StaffStatus } from "./staff.dto";
 
 export type StudentStatus = "active" | "inactive";
 export type StudentGender = "male" | "female";
+
+/**
+ * Giai đoạn học (instance IT, quy trình 07/12) — quyết định quyền UNIOJ:
+ * `test` vào lớp Test trên OJ, `trial` có role unistudent, `official` theo lớp đang học.
+ * Nghỉ học vẫn là `status = inactive`.
+ */
+export type StudentLearningStage = "test" | "trial" | "official";
+
+export const STUDENT_LEARNING_STAGE_LABELS: Record<StudentLearningStage, string> = {
+  test: "Học sinh test",
+  trial: "Học thử",
+  official: "Học chính thức",
+};
+
+export const STUDENT_LEARNING_STAGE_OPTIONS: Array<{
+  value: StudentLearningStage;
+  label: string;
+}> = (["test", "trial", "official"] as const).map((value) => ({
+  value,
+  label: STUDENT_LEARNING_STAGE_LABELS[value],
+}));
+
+/**
+ * Trạng thái gộp hiển thị trên instance IT (13/12): Test → Thử → Chính thức → Nghỉ.
+ * Chỉ là lớp giao diện — DB vẫn lưu `status` + `learning_stage`:
+ * `inactive` ⇔ `status = inactive` (giữ nguyên giai đoạn đã lưu), còn lại ⇔ `status = active` + giai đoạn.
+ */
+export type StudentLifecycle = StudentLearningStage | "inactive";
+
+export const STUDENT_LIFECYCLE_LABELS: Record<StudentLifecycle, string> = {
+  test: "Học sinh test",
+  trial: "Học thử",
+  official: "Học chính thức",
+  inactive: "Nghỉ học",
+};
+
+export const STUDENT_LIFECYCLE_OPTIONS: Array<{ value: StudentLifecycle; label: string }> = (
+  ["test", "trial", "official", "inactive"] as const
+).map((value) => ({ value, label: STUDENT_LIFECYCLE_LABELS[value] }));
 
 export const STUDENT_CUSTOMER_SOURCES = [
   "tiktok",
@@ -68,6 +108,8 @@ export interface StudentListItem {
   school?: string | null;
   province?: string | null;
   status?: StudentStatus;
+  /** Instance IT: giai đoạn học (Học sinh test / Học thử / Học chính thức). */
+  learningStage?: StudentLearningStage;
   gender?: StudentGender;
   createdAt?: string;
   updatedAt?: string;
@@ -84,6 +126,12 @@ export interface StudentDetail extends StudentListItem {
   userId?: string | null;
   /** Tên đăng nhập của tài khoản học sinh; `null` khi chưa có tài khoản. */
   accountHandle?: string | null;
+  /** Instance IT: username tài khoản UNIOJ (cố định từ lúc tạo); `null` khi chưa có. */
+  uniojUsername?: string | null;
+  /** Instance IT: username Tài khoản Moodle THPTQG; `null` khi chưa có. */
+  moodleUsername?: string | null;
+  /** Instance IT: lệnh đồng bộ quyền Moodle mới nhất; `null` = chưa có lệnh. */
+  moodleSync?: StudentMoodleSync | null;
   /** Cờ «Email đã xác thực» của tài khoản; `null` khi chưa có tài khoản. */
   emailVerified?: boolean | null;
   avatarUrl?: string | null;
@@ -253,6 +301,8 @@ export interface UpdateStudentPayload {
   customer_care_staff_id?: string | null;
   customer_care_profit_percent?: number | null;
   customer_source?: StudentCustomerSource;
+  /** Instance IT: đổi giai đoạn học → đồng bộ quyền UNIOJ. */
+  learning_stage?: StudentLearningStage;
 }
 
 export interface CreateStudentPayload {
@@ -284,6 +334,68 @@ export interface UpdateStudentClassesPayload {
 }
 
 /** Response `PATCH /student/:id/email-verified`. */
+/** Luật username UNIOJ (khớp backend `UNIOJ_USERNAME_PATTERN`). */
+export const UNIOJ_USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,50}$/;
+export const UNIOJ_USERNAME_RULE =
+  "Tên đăng nhập 3–50 ký tự, chỉ gồm chữ không dấu, số, dấu chấm (.), gạch dưới (_) hoặc gạch ngang (-).";
+
+/** Body POST /student/:id/unioj-link (instance IT, ghép tài khoản UNIOJ có sẵn). */
+export interface LinkStudentUniojAccountPayload {
+  username: string;
+}
+
+export interface LinkStudentUniojAccountResult {
+  studentId: string;
+  /** Username đúng như UNIOJ lưu (có thể khác hoa thường so với ô nhập). */
+  uniojUsername: string;
+  /** false = cặp này đã gắn từ trước trên UNIOJ. */
+  created: boolean;
+  /** true = công tắc đồng bộ đang bật, quyền OJ của em được đồng bộ ngay. */
+  accessSyncQueued: boolean;
+}
+
+/** Kết quả PUT /student/:id/unioj-link (đổi tài khoản UNIOJ đã ghép). */
+export interface ChangeStudentUniojAccountResult extends LinkStudentUniojAccountResult {
+  /** Tài khoản UNIOJ vừa bị đổi ra khỏi hồ sơ. */
+  previousUniojUsername: string;
+}
+
+/** Body POST /student/:id/moodle-link (instance IT, ghép Tài khoản Moodle có sẵn). */
+export interface LinkStudentMoodleAccountPayload {
+  username: string;
+}
+
+export interface LinkStudentMoodleAccountResult {
+  studentId: string;
+  /** Username đúng như Moodle lưu (chữ thường). */
+  moodleUsername: string;
+  /** false = cặp này đã gắn từ trước trên Moodle. */
+  created: boolean;
+  /** true = công tắc đồng bộ Moodle đang bật, quyền Moodle của em được đồng bộ ngay. */
+  accessSyncQueued: boolean;
+}
+
+/**
+ * Body POST /student/:id/unioj-account và /student/:id/moodle-account: tạo tài khoản đối tác
+ * sau khi đã có tài khoản LMS. Username = account handle LMS; mật khẩu tạm không lưu trên LMS.
+ */
+export interface CreateStudentPartnerAccountPayload {
+  password: string;
+}
+
+/** Độ dài tối thiểu mật khẩu tạm khi tạo tài khoản đối tác. */
+export const PARTNER_ACCOUNT_PASSWORD_MIN_LENGTH = 6;
+
+export interface CreateStudentUniojAccountResult {
+  studentId: string;
+  uniojUsername: string;
+}
+
+export interface CreateStudentMoodleAccountResult {
+  studentId: string;
+  moodleUsername: string;
+}
+
 export interface SetStudentEmailVerifiedResult {
   studentId: string;
   userId: string;

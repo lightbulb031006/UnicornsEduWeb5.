@@ -18,3 +18,35 @@ export function toTrainingManagerRateDraft(value: number): string {
 export function formatTrainingManagerRatePercent(value: number): string {
   return `${value.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
 }
+
+export const TRAINING_MANAGER_RATE_REQUIRED_MESSAGE =
+  "Nhập % trợ cấp quản lý lớp (lớn hơn 0) khi giao Quản lý lớp.";
+
+export type TrainingManagerRateResolution =
+  | { ok: true; rate: number | null }
+  | { ok: false; message: string };
+
+/**
+ * Kiểm % trợ cấp quản lý lớp trước khi lưu (khớp BE
+ * `assertTrainingManagerRateRequired`): có Quản lý lớp thì % bắt buộc
+ * 0 < % ≤ 100; không có quản lý thì ô trống = `null`.
+ */
+export function resolveTrainingManagerRateForSave(
+  managerStaffId: string | null,
+  rawRate: string,
+): TrainingManagerRateResolution {
+  if (rawRate.trim() === "") {
+    return managerStaffId
+      ? { ok: false, message: TRAINING_MANAGER_RATE_REQUIRED_MESSAGE }
+      : { ok: true, rate: null };
+  }
+  const rate = parseTrainingManagerRatePercent(rawRate);
+  if (rate == null) {
+    return {
+      ok: false,
+      message:
+        "% trợ cấp quản lý lớp phải lớn hơn 0, tối đa 100 và tối đa 2 chữ số thập phân.",
+    };
+  }
+  return { ok: true, rate };
+}

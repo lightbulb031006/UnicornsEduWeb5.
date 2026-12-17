@@ -75,7 +75,9 @@ export default function StudentExamCard({
     mutationFn: async (nextItems: StudentExamItem[]) => {
       const payload = {
         items: nextItems.map((item) => ({
-          ...(item.id && !item.id.startsWith("local-exam-") ? { id: item.id } : {}),
+          ...(item.id && !item.id.startsWith("local-exam-")
+            ? { id: item.id }
+            : {}),
           examDate: item.examDate,
           note: item.note?.trim() || undefined,
         })),
@@ -88,8 +90,12 @@ export default function StudentExamCard({
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey }),
-        queryClient.invalidateQueries({ queryKey: ["student", "detail", studentId] }),
-        queryClient.invalidateQueries({ queryKey: ["student", "self", "detail"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["student", "detail", studentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["student", "self", "detail"],
+        }),
         invalidateCalendarScopedQueries(queryClient),
       ]);
       toast.success("Đã lưu lịch thi.");
@@ -131,7 +137,30 @@ export default function StudentExamCard({
   }, [items]);
 
   return (
-    <StudentInfoCard title="Lịch thi" className={className}>
+    <StudentInfoCard
+      title="Lịch thi"
+      className={className}
+      action={
+        editable ? (
+          <button
+            type="button"
+            onClick={openEditor}
+            disabled={isLoading || saveMutation.isPending}
+            className={`inline-flex min-h-9 items-center justify-center rounded-lg px-3 py-1.5 text-xs font-medium text-text-inverse transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm ${
+              sorted.length > 0
+                ? "bg-primary hover:bg-primary-hover"
+                : "bg-info hover:brightness-95"
+            }`}
+          >
+            {isLoading
+              ? "Đang tải…"
+              : sorted.length > 0
+                ? "Điều chỉnh lịch thi"
+                : "Thêm lịch thi"}
+          </button>
+        ) : null
+      }
+    >
       <StudentExamSchedulePopup
         open={editorOpen}
         onClose={() => {
@@ -143,29 +172,6 @@ export default function StudentExamCard({
         onItemsChange={setEditorItems}
         onSave={handleSaveEditor}
       />
-
-      {editable ? (
-        <div className="mb-4 flex flex-col items gap-3">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={openEditor}
-              disabled={isLoading || saveMutation.isPending}
-              className={`inline-flex min-h-11 items-center justify-center rounded-xl px-4 py-2.5 text-sm font-medium text-text-inverse transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus disabled:cursor-not-allowed disabled:opacity-60 ${
-                sorted.length > 0
-                  ? "bg-primary hover:bg-primary-hover"
-                  : "bg-info hover:brightness-95"
-              }`}
-            >
-              {isLoading
-                ? "Đang tải lịch thi…"
-                : sorted.length > 0
-                  ? "Điều chỉnh lịch thi"
-                  : "Thêm lịch thi"}
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       {isLoading ? (
         <div className="rounded-xl border border-border-default bg-bg-secondary/40 px-3.5 py-4 text-sm text-text-muted">
@@ -190,7 +196,9 @@ export default function StudentExamCard({
                     {formatDateOnly(item.examDate)}
                   </p>
                   {item.note?.trim() ? (
-                    <p className="mt-1 text-xs text-text-muted">{item.note.trim()}</p>
+                    <p className="mt-1 text-xs text-text-muted">
+                      {item.note.trim()}
+                    </p>
                   ) : null}
                 </div>
                 {editable ? (

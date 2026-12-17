@@ -724,7 +724,11 @@ export class SessionCreateService {
         },
       );
 
-      this.protectedVideos?.track(createdSession.recordingUrl);
+      // Chỉ khoá bật «Ghi hình buổi học» mới gửi worker; link vẫn lưu ở buổi.
+      this.protectedVideos?.trackSessionRecording(
+        createdSession.classId,
+        createdSession.recordingUrl,
+      );
       return createdSession;
     } finally {
       this.activeSessionCreations.delete(lockKey);
@@ -753,6 +757,62 @@ export class SessionCreateService {
     throw new ForbiddenException(
       `Lớp chưa nộp khảo sát ${surveyLabels}. Nộp khảo sát trước khi tạo buổi học.`,
     );
+  }
+
+  /**
+   * Gia sư sẽ dạy buổi tạo từ staff-ops, dùng cùng luật với
+   * `createSessionForStaff` — để flow «buổi bù từ cảnh báo chưa dạy» và kiểm
+   * tra khớp lịch biết trước gia sư mà không phải tạo buổi.
+   */
+  async resolveStaffSessionTeacherIdForUser(
+    userId: string,
+    roleType: UserRole,
+    classId: string,
+    requestedTeacherId: string | undefined,
+  ): Promise<{ teacherId: string; canWorkOnAllSessions: boolean }> {
+    const access = await this.staffOperationsAccess.resolveClassWorkAccess(
+      userId,
+      roleType,
+      classId,
+    );
+    const teacherId = await this.resolveStaffSessionTeacherId(
+      access,
+      classId,
+      requestedTeacherId,
+    );
+    return {
+      teacherId,
+      canWorkOnAllSessions: canWorkOnAllClassSessions(access),
+    };
+  }
+
+  /**
+   * Ngày/giờ dự định tạo buổi có khớp lịch cố định hoặc lịch bù của gia sư
+   * không (cùng luật với lúc tạo buổi). Không khớp → FE hỏi «có phải buổi bù».
+   */
+  async checkSessionScheduleMatchForStaff(
+    userId: string,
+    roleType: UserRole,
+    classId: string,
+    params: { date: string; startTime?: string; teacherId?: string },
+  ): Promise<{ teacherId: string; matchesSchedule: boolean }> {
+    const { teacherId } = await this.resolveStaffSessionTeacherIdForUser(
+      userId,
+      roleType,
+      classId,
+      params.teacherId,
+    );
+    const matchesSchedule =
+      await this.sessionScheduleRulesService.matchesDeclaredSchedule(
+        this.prisma,
+        {
+          classId,
+          teacherId,
+          date: this.sessionValidationService.parseSessionDate(params.date),
+          startTime: params.startTime,
+        },
+      );
+    return { teacherId, matchesSchedule };
   }
 
   /**

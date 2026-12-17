@@ -212,6 +212,7 @@ describe('SaleCsTeamService (#271)', () => {
           canEditAccountHandle: true,
           canEditProfile: true,
           canEditAchievements: true,
+          canManageBonuses: true,
         },
       });
       for (const key of HIDDEN_MEMBER_KEYS) {
@@ -246,6 +247,7 @@ describe('SaleCsTeamService (#271)', () => {
         canEditAccountHandle: false,
         canEditProfile: true,
         canEditAchievements: true,
+        canManageBonuses: true,
       });
       expect(data[1].permissions).toEqual({
         canEditRoles: false,
@@ -253,6 +255,7 @@ describe('SaleCsTeamService (#271)', () => {
         canEditAccountHandle: false,
         canEditProfile: false,
         canEditAchievements: false,
+        canManageBonuses: false,
       });
     });
 

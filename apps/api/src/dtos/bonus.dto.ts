@@ -75,3 +75,14 @@ export class UpdateMyBonusDto extends PartialType(
   @IsUUID()
   id: string;
 }
+
+/**
+ * Trưởng phòng Sale & CSKH / Trưởng ban Đào tạo tạo thưởng/phạt cho cấp dưới:
+ * người nhận lấy từ URL, trạng thái luôn «Chờ thanh toán». Số âm = phạt.
+ */
+export class CreateManagedBonusDto extends OmitType(CreateBonusDto, [
+  'staffId',
+  'status',
+] as const) {}
+
+export class UpdateManagedBonusDto extends PartialType(CreateManagedBonusDto) {}

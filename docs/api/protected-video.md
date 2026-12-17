@@ -27,7 +27,8 @@ sequenceDiagram
 ```
 
 - Module: `apps/api/src/protected-video/` (`ProtectedVideoService`, `UniojVideoSyncClient`, `ProtectedVideoSyncJob`).
-- Lưu link: `CourseLessonService.createLesson/updateLesson`, `SessionCreateService.createSession`, `SessionUpdateService.updateSession` gọi `track(url)` — fire-and-forget, lỗi UNIOJ không làm hỏng lưu tiết/buổi.
+- Lưu link: `CourseLessonService.createLesson/updateLesson` gọi `track(url)`; `SessionCreateService.createSession`, `SessionUpdateService.updateSession` gọi `trackSessionRecording(classId, url)` — fire-and-forget, lỗi UNIOJ không làm hỏng lưu tiết/buổi.
+- **Ghi hình buổi học theo khoá (30/11):** recording buổi học chỉ gửi UNIOJ khi khoá của lớp bật `courses.record_sessions` (`ProtectedVideoService.isSessionRecordingEnabled`). Khoá tắt: `recording_url` vẫn lưu ở buổi (staff xem, gửi Zalo) nhưng không vào kho; học sinh nhận `hasRecording = false` (timeline + `users/me/student-classes/:classId/sessions`) và `GET …/timeline/sessions/:sessionId/playback` trả `{ state: 'none' }` mà không tự xếp hàng. Danh sách buổi cho staff (`GET /sessions/class/…`, `/sessions/teacher/…`, `GET /staff-ops/classes/:classId/sessions`) trả thêm `recordingEnabled` để form sửa buổi ẩn trạng thái đồng bộ / nút «Thử lại». Bật cờ không backfill buổi cũ — lưu lại buổi để gửi đồng bộ. Video tiết lý thuyết không đổi.
 - Cron `EVERY_MINUTE`: gửi tối đa 20 dòng `pending` (mới nhất trước) rồi poll tối đa 50 dòng đang xử lý (cũ nhất trước). UNIOJ GET `404` → dòng về `pending` để gửi lại.
 - Token: `b64url({"v":video_id,"tv":1,"exp"}) + "." + b64url(HMAC-SHA256(UNIVIDEO_TOKEN_SECRET, payload_b64))` — giống `UniVideo/src/shared/token.ts`.
 

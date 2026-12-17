@@ -11,6 +11,8 @@ import { DeductionSettingsController } from '../deduction-settings/deduction-set
 import { ExtraAllowanceController } from '../extra-allowance/extra-allowance.controller';
 import { StaffController } from '../staff/staff.controller';
 import { StudentController } from '../student/student.controller';
+import { StudentAchievementController } from '../achievements/achievement.controller';
+import { StudentGalleryController } from '../student-gallery/student-gallery.controller';
 import { UserController } from '../user/user.controller';
 
 /**
@@ -82,10 +84,27 @@ describe('RBAC route metadata (#267 deny-by-default)', () => {
     },
   );
 
-  it.each(['endClass', 'stopClassTeacher'])(
-    'keeps ClassController.%s admin-only',
+  it('keeps ClassController.stopClassTeacher admin-only', () => {
+    expect(getAllowedStaffRoles(ClassController, 'stopClassTeacher')).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    'endClass',
+    'updateClassSchedule',
+    'resyncClassScheduleGoogleCalendar',
+    'resyncClassMakeupGoogleCalendar',
+    'createMakeupEventByClassId',
+    'updateMakeupEventByClassId',
+    'deleteMakeupEventByClassId',
+  ])(
+    'Kết thúc lớp / Lịch lớp: ClassController.%s mở cho hai role trưởng',
     (methodName) => {
-      expect(getAllowedStaffRoles(ClassController, methodName)).toEqual([]);
+      expect(getAllowedStaffRoles(ClassController, methodName)).toEqual([
+        StaffRole.training_head,
+        StaffRole.sale_customer_care_head,
+      ]);
     },
   );
 
@@ -110,6 +129,81 @@ describe('RBAC route metadata (#267 deny-by-default)', () => {
         StaffRole.customer_care,
       ]);
     }
+  });
+
+  it.each([
+    [StudentAchievementController, 'create'],
+    [StudentAchievementController, 'update'],
+    [StudentAchievementController, 'remove'],
+    [StudentAchievementController, 'reorder'],
+    [StudentAchievementController, 'uploadImage'],
+    [StudentAchievementController, 'deleteImage'],
+    [StudentGalleryController, 'create'],
+    [StudentGalleryController, 'update'],
+    [StudentGalleryController, 'remove'],
+    [StudentGalleryController, 'reorder'],
+    [StudentGalleryController, 'uploadImage'],
+    [StudentGalleryController, 'deleteImage'],
+  ] as [{ prototype: object; name: string }, string][])(
+    '12/2026: CSKH sửa được Thành tích / Feedback học sinh (%p.%s)',
+    (controller, methodName) => {
+      expect(getAllowedStaffRoles(controller, methodName)).toEqual([
+        StaffRole.sale_customer_care_head,
+        StaffRole.customer_care,
+      ]);
+    },
+  );
+
+  it.each([StudentAchievementController, StudentGalleryController])(
+    '12/2026: %p.list cho Trưởng phòng, CSKH, Kế toán thu xem',
+    (controller) => {
+      expect(getAllowedStaffRoles(controller, 'list')).toEqual([
+        StaffRole.sale_customer_care_head,
+        StaffRole.customer_care,
+        StaffRole.accountant_income,
+      ]);
+    },
+  );
+
+  it('12/2026: mutation Thành tích / Feedback chặn phạm vi CSKH trước khi ghi', async () => {
+    const scopeError = new Error('Student not found');
+    const achievementService = {
+      assertCanEditStudentAchievements: jest.fn().mockRejectedValue(scopeError),
+      createStudentAchievement: jest.fn(),
+    };
+    const galleryService = {
+      assertCanEditStudentGallery: jest.fn().mockRejectedValue(scopeError),
+      create: jest.fn(),
+    };
+    const user = { id: 'user-cskh', roleType: 'staff' } as never;
+
+    await expect(
+      new StudentAchievementController(achievementService as never).create(
+        user,
+        'UNIST-1',
+        {} as never,
+      ),
+    ).rejects.toBe(scopeError);
+    expect(
+      achievementService.assertCanEditStudentAchievements,
+    ).toHaveBeenCalledWith('UNIST-1', {
+      userId: 'user-cskh',
+      roleType: 'staff',
+    });
+    expect(achievementService.createStudentAchievement).not.toHaveBeenCalled();
+
+    await expect(
+      new StudentGalleryController(galleryService as never).create(
+        user,
+        'UNIST-1',
+        {} as never,
+      ),
+    ).rejects.toBe(scopeError);
+    expect(galleryService.assertCanEditStudentGallery).toHaveBeenCalledWith(
+      'UNIST-1',
+      { userId: 'user-cskh', roleType: 'staff' },
+    );
+    expect(galleryService.create).not.toHaveBeenCalled();
   });
 
   it('Kế toán thu xem lịch sử ví học sinh (quyết định 13/11)', () => {

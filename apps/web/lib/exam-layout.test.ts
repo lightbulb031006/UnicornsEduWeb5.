@@ -7,6 +7,8 @@ import {
   itExamPart,
   orderExamQuestions,
   materialHeaders,
+  materialSegments,
+  compoundSegments,
 } from "./exam-layout";
 
 type Q = {
@@ -52,6 +54,42 @@ describe("buildExamLayout", () => {
   it("equal_100: đánh số liên tục", () => {
     const layout = buildExamLayout([sc, tf()], "equal_100");
     expect(layout.map((v) => v.shortLabel)).toEqual(["1", "2"]);
+  });
+});
+
+describe("buildExamLayout — Câu lớn", () => {
+  it("ý của câu lớn chung một số: 1, 2.1, 2.2, 3; yêu cầu hiện ở ý đầu", () => {
+    const c = { id: "c1", prompt: "<p>Đọc và trả lời</p>" };
+    const qs = [sc, { ...sc, compound: c }, { ...sc, compound: c }, sc];
+    const layout = buildExamLayout(qs, "equal_100");
+    expect(layout.map((v) => v.shortLabel)).toEqual(["1", "2.1", "2.2", "3"]);
+    expect(layout.map((v) => v.number)).toEqual([1, 2, 2, 3]);
+    expect(layout[1].compoundHeader).toEqual({ number: 2, prompt: c.prompt });
+    expect(layout[2].compoundHeader).toBeNull();
+  });
+
+  it("hai câu lớn liền nhau tách số", () => {
+    const a = { id: "a", prompt: "A" };
+    const b = { id: "b", prompt: "B" };
+    const layout = buildExamLayout(
+      [{ ...sc, compound: a }, { ...sc, compound: b }],
+      "equal_100",
+    );
+    expect(layout.map((v) => v.shortLabel)).toEqual(["1.1", "2.1"]);
+  });
+
+  it("materialHeaders dùng số theo layout", () => {
+    const c = { id: "c1", prompt: "P" };
+    const m = { id: "m", content: "T" };
+    const qs = [
+      { ...sc, compound: c, m: null },
+      { ...sc, compound: c, m: null },
+      { ...sc, compound: null, m },
+      { ...sc, compound: null, m },
+    ];
+    const layout = buildExamLayout(qs, "equal_100");
+    const headers = materialHeaders(qs, (q) => q.m, (i) => layout[i].number);
+    expect(headers[2]).toMatchObject({ firstNumber: 2, lastNumber: 3 });
   });
 });
 
@@ -157,5 +195,31 @@ describe("itExamPart", () => {
     for (const type of ["essay", "true_false", "fill_blank", "ordering"] as const) {
       expect(itExamPart(type)).toBe("I");
     }
+  });
+});
+
+describe("compoundSegments", () => {
+  const c = { id: "c1", prompt: "Yêu cầu" };
+  const qs = [{ c: null }, { c }, { c }, { c: null }];
+  it("gộp các ý liền nhau cùng câu lớn thành một đoạn", () => {
+    const segs = compoundSegments(
+      materialSegments([null, null, null, null]),
+      qs,
+      (q) => q.c,
+      (i) => [1, 2, 2, 3][i],
+    );
+    expect(segs.map((s) => s.indices)).toEqual([[0], [1, 2], [3]]);
+    expect(segs[1].compound).toEqual({ number: 2, prompt: "Yêu cầu" });
+    expect(segs[0].compound).toBeNull();
+  });
+});
+
+describe("materialSegments sau câu lớn", () => {
+  it("độ dài khối bộ tính theo first/last, không theo chỉ số", () => {
+    // Câu lớn 1 (2 ý, chỉ số 0-1) rồi bộ gồm câu 2-3 (chỉ số 2-3).
+    const h = { content: "x", firstNumber: 2, lastNumber: 3 };
+    expect(materialSegments([null, null, h, null]).map((s) => s.indices)).toEqual(
+      [[0], [1], [2, 3]],
+    );
   });
 });

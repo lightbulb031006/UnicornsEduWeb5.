@@ -38,7 +38,7 @@ export class BlankAnswerConstraint implements ValidatorConstraintInterface {
   }
 }
 
-export type AttemptScoringDto = 'equal_100' | 'absolute_it';
+export type AttemptScoringDto = 'equal_100' | 'absolute_it' | 'custom_points';
 export type QuestionSlotDto = 'required' | 'elective_1' | 'elective_2';
 
 export class GradeEssayAnswerDto {
@@ -175,6 +175,8 @@ export interface AttemptQuestionDto {
   options: string[] | null;
   /** Kiểu ô tự luận (snapshot): short = một dòng, long/null = nhiều dòng. */
   essayInputSize: 'short' | 'long' | null;
+  /** Giới hạn ký tự câu trả lời tự luận (snapshot lúc start); null = không giới hạn. */
+  essayMaxChars: number | null;
   /** Kiểu nhãn Câu Đúng/Sai (snapshot): maru_batsu (○/×, mặc định khi null) / dung_sai / true_false. */
   tfLabelStyle: 'maru_batsu' | 'dung_sai' | 'true_false' | null;
   choiceIndex: number | null;
@@ -186,12 +188,20 @@ export interface AttemptQuestionDto {
   blankCount: number | null;
   /** Chữ học sinh gõ từng ô (độ dài = blankCount); null với loại khác. */
   blankAnswers: (string | null)[] | null;
+  /** Câu điền ô trống dạng trắc nghiệm: phương án từng ô (snapshot); null = tự gõ. */
+  blankChoices: string[][] | null;
   /** Đáp án hợp lệ từng ô — chỉ khi đã nộp. */
   blankAnswerKey?: string[][] | null;
   /** Câu sắp xếp: chữ thẻ theo thứ tự học sinh xếp; null với loại khác. */
   orderAnswer: string[] | null;
   /** Câu sắp xếp: thứ tự đúng — chỉ khi đã nộp. */
   orderingKey?: string[] | null;
+  /**
+   * Câu lớn chứa câu này (bản chụp lúc start; CONTEXT.md — Câu lớn). Các ý cùng
+   * `id` đứng liền nhau — web hiện yêu cầu một lần và đánh số 3.1, 3.2. null =
+   * câu đứng riêng hoặc câu của bộ.
+   */
+  compound: { id: string; prompt: string } | null;
   /**
    * Tư liệu dùng chung (bản chụp lúc start). Các câu cùng `id` đứng liền nhau —
    * web hiện nội dung một lần trước câu đầu của khối.
@@ -212,6 +222,8 @@ export interface AttemptQuestionDto {
   /** Nhận xét gia sư cho câu tự luận (chỉ trả khi đã công bố kết quả). */
   feedback?: string | null;
   explanation?: string | null;
+  /** Câu điền vào ô trống: giải thích riêng từng ô — chỉ khi đã công bố kết quả. */
+  blankExplanations?: string[] | null;
   answerGuide?: string | null;
 }
 
@@ -299,6 +311,10 @@ export interface PracticeStatsQuestionRateDto {
   questionId: string;
   /** Vị trí câu trong đề (1-based). */
   order: number;
+  /** Nhãn số câu trong đề gốc: "4", hoặc "3.1" với ý của câu lớn. */
+  label: string;
+  /** Câu lớn chứa câu này; null = câu đứng riêng / câu của bộ. */
+  compoundId: string | null;
   type:
     | 'single_choice'
     | 'essay'
@@ -331,6 +347,19 @@ export interface PracticeStatsStudentRowDto {
   status: PracticeStatsStudentStatus;
 }
 
+/** Thống kê một câu lớn: điểm đạt trung bình trên tổng điểm các ý. */
+export interface PracticeStatsCompoundRateDto {
+  compoundId: string;
+  /** Số câu lớn trong đề gốc: "3". */
+  label: string;
+  /** Yêu cầu (HTML). */
+  prompt: string;
+  /** Số học sinh có lượt đã chấm xong gần nhất chứa câu lớn này. */
+  sampleCount: number;
+  /** 0..1 — trung bình (điểm đạt / điểm tối đa của câu lớn) trên các học sinh đó. */
+  scoreRate: number;
+}
+
 export interface PracticeStatsDto {
   classId: string;
   assignmentId: string;
@@ -348,6 +377,8 @@ export interface PracticeStatsDto {
   scoreMax: number | null;
   pendingEssayCount: number;
   questions: PracticeStatsQuestionRateDto[];
+  /** Thống kê cấp câu lớn (rỗng khi tiết không có câu lớn). */
+  compounds: PracticeStatsCompoundRateDto[];
   students: PracticeStatsStudentRowDto[];
 }
 

@@ -54,6 +54,7 @@ If you change project workflow/conventions for agents (commands, required checks
 - October 2026 one-time tuition backfills also target course names `THPTQG`/`PREVOI` and Tin class/student IDs. Math preflight stops when any target exists while these migrations are pending; investigate impact before deployment. See `docs/ops/upstream-sync-math-2026-10-08.md`.
 - The November Tin password reset and targeted tuition refund are gated by the Math preflight. Math uses `LMS_PROFILE=math` and its existing managed DB/Storage. See `docs/ops/upstream-sync-math-2026-11-05.md`.
 - Pulling/merging source locally does not authorize pushing a release or deploying. GitHub Actions on this fork can deploy on push, so only push when the user requests publication/deployment.
+- Deployment takes an exclusive `flock`, uses a private Docker credential directory, and pulls all API/Web/nginx images before preflight or container replacement. Keep the Math backup/rehearsal gate between image pulls and production migration; do not stop nginx during image pulls or preflight. See `docs/ops/upstream-sync-math-2026-12-17.md`.
 - The original Tin repo's `dev` slice/review workflow remains applicable to work targeting that upstream repository, not this Math source-sync operation.
 
 ## Frontend rules (`apps/web`) (mandatory)

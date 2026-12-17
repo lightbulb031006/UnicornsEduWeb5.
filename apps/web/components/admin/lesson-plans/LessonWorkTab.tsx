@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type {
   LessonPaymentStatus,
   LessonWorkOutputItem,
@@ -370,6 +371,7 @@ export default function LessonWorkTab({
   allowDelete?: boolean;
 }) {
   const { replace } = useRouter();
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const searchParams = useSearchParams();
   const getSearchParam = searchParams.get.bind(searchParams);
   const queryClient = useQueryClient();
@@ -641,10 +643,13 @@ export default function LessonWorkTab({
     });
   };
 
-  const confirmDelete = (output: LessonWorkOutputItem) => {
-    const ok = window.confirm(
-      `Xóa bài “${output.lessonName.trim() || output.id}”? Hành động không hoàn tác.`,
-    );
+  const confirmDelete = async (output: LessonWorkOutputItem) => {
+    const ok = await confirm({
+      title: `Xóa bài “${output.lessonName.trim() || output.id}”?`,
+      description: "Hành động không hoàn tác.",
+      confirmLabel: "Xóa",
+      variant: "destructive",
+    });
     if (!ok) {
       return;
     }
@@ -1308,6 +1313,7 @@ export default function LessonWorkTab({
           </div>
         </>
       ) : null}
+      {confirmDialog}
     </section>
   );
 }

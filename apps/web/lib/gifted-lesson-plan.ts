@@ -17,6 +17,9 @@ const GIFTED_LESSON_PLAN_ROUTE_PREFIXES = [
   "/staff/lesson-plan-tasks",
   "/staff/lesson-plan-manage-details",
   "/staff/lesson-manage-details",
+  // Báo cáo tiến độ giáo án (mốc báo cáo của task) — chỉ IT.
+  "/admin/lesson-task-progress-reports",
+  "/staff/lesson-task-progress-reports",
 ] as const;
 
 export function isGiftedLessonPlanRoute(pathname: string): boolean {

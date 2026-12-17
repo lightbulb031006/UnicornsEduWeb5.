@@ -420,8 +420,9 @@ function LessonWorkspaceInner({
                     <PracticeDurationField
                       value={durationMinutes}
                       onValueChange={saveDuration}
+                      commitOn="blur"
                       disabled={!canEdit || updateMutation.isPending}
-                      hint="Áp cho mọi lớp từ lượt bắt đầu sau khi lưu; lượt đang làm giữ thời lượng cũ."
+                      hint="Lưu khi rời ô hoặc nhấn Enter. Áp cho mọi lớp từ lượt bắt đầu sau khi lưu; lượt đang làm giữ thời lượng cũ."
                     />
                   </div>
                 ) : null}

@@ -43,7 +43,8 @@ Ngoại lệ có kiểm soát cho Trưởng ban (#278): chi tiết của **cấp
     "canLockAccount": true,
     "canEditAccountHandle": true,
     "canManageMeetLink": true,
-    "canViewBonuses": true
+    "canViewBonuses": true,
+    "canManageBonuses": true
   }
 }
 ```
@@ -151,7 +152,10 @@ Chỉ staff `active` có `training_head` (`resolveHead`); admin không mang role
 
 | Method | Path | Body / Query | Policy | Ghi chú |
 | --- | --- | --- | --- | --- |
-| `GET` | `/training/tutors/:id/bonuses` | `month?` (`YYYY-MM`) | `assertTrainingHeadSubordinate` | **Chỉ xem**: `{ id, workType, amount, status, note, month, date }[]`, mới nhất trước. Không có route tạo/sửa/xoá thưởng |
+| `GET` | `/training/tutors/:id/bonuses` | `month?` (`YYYY-MM`) | `assertTrainingHeadSubordinate` | `{ id, workType, amount, status, note, month, date }[]`, mới nhất trước |
+| `POST` | `/training/tutors/:id/bonuses` | Body `{ workType, month, amount, note? }` | `assertTrainingHeadSubordinate` (= cờ `canManageBonuses`) | Thêm thưởng/phạt (14/12) — **số âm = phạt**; luôn `pending`, người nhận theo URL; ghi `action_history` |
+| `PATCH` | `/training/tutors/:id/bonuses/:bonusId` | Body như POST (partial) | như trên | Chỉ khoản của đúng nhân sự (khác → 404) và còn `pending` (đã thanh toán → 403) |
+| `DELETE` | `/training/tutors/:id/bonuses/:bonusId` | — | như trên | Xoá khoản `pending`, cùng điều kiện PATCH |
 | `PATCH` | `/training/tutors/:id/professional-profile` | `{ lastName?, firstName?, university?, highSchool? }` | `assertTrainingHeadSubordinate` | Tên rỗng → `400`; đổi họ tên cần tài khoản (`400`). Ghi `action_history` |
 | `POST` | `/training/tutors/:id/avatar` | multipart `avatar` (JPG/PNG/WebP ≤ 5 MB) | `assertTrainingHeadSubordinate` | Thay ảnh đại diện (storage qua helper chung `uploadUserAvatarFiles`) |
 | `PATCH` | `/training/tutors/:id/status` | `{ status: "active" \| "inactive", reason? }` | `assertTrainingHeadCanChangeStatus` | Qua `StaffService.updateStaffStatus` (cùng hiệu ứng với admin: gỡ lịch dạy sắp tới khi nghỉ) |
@@ -174,4 +178,4 @@ Trưởng ban Đào tạo (và Trưởng ban Chuyên môn, Trưởng phòng Sale
 
 `POST /staff/:id/regenerate-meet-link` (`StaffService.assertCanRegenerateMeetLink`): được gọi bởi admin (`role_type` hoặc staff role `admin`), chính nhân sự đó, hoặc Trưởng ban Đào tạo `active` trên cấp dưới. Còn lại `403` (trước #278 mọi staff gọi được); target không có → `404`. Link hiện tại đọc từ `management.googleMeetLink` của chi tiết.
 
-Web: hồ sơ ở route chung `/staff/staffs/[id]` (`HeadStaffDetailPage`), danh sách ở `/staff/staffs` (`TrainingStaffList`); route cũ `/staff/tutors` và `/staff/tutors/[id]` đã xoá. Bấm avatar / tên mở `TrainingTutorInfoDialog` (hồ sơ chuyên môn + ảnh, role ba nhóm, đã nghỉ, khoá đăng nhập, link Meet; một nút Lưu, có `ConfirmDialog`); card `TrainingTutorClassesCard` (lớp đang dạy / đã nghỉ), `TrainingTutorSessionsCard` (lịch sử buổi), `StaffBonusViewCard` (`source="training"`, thưởng chỉ đọc khi `canViewBonuses`). Mọi phần hiện theo `management.permissions`.
+Web: hồ sơ ở route chung `/staff/staffs/[id]` (`HeadStaffDetailPage`), danh sách ở `/staff/staffs` (`TrainingStaffList`); route cũ `/staff/tutors` và `/staff/tutors/[id]` đã xoá. Bấm avatar / tên mở `TrainingTutorInfoDialog` (hồ sơ chuyên môn + ảnh, role ba nhóm, đã nghỉ, khoá đăng nhập, link Meet; một nút Lưu, có `ConfirmDialog`); card `TrainingTutorClassesCard` (lớp đang dạy / đã nghỉ), `TrainingTutorSessionsCard` (lịch sử buổi), `StaffBonusViewCard` (`source="training"`, xem khi `canViewBonuses`, thêm/sửa/xoá thưởng/phạt chờ thanh toán khi `canManageBonuses`). Mọi phần hiện theo `management.permissions`.

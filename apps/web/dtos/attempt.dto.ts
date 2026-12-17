@@ -5,7 +5,8 @@ import type {
 export type AttemptStatusDto = "in_progress" | "submitted" | "timed_out";
 
 /** Thang điểm của Bài làm: `equal_100` = 100/N (JP/ENG), `absolute_it` = điểm tuyệt đối 0,25 / 1 (IT). */
-export type AttemptScoringDto = "equal_100" | "absolute_it";
+/** `custom_points` = tiết JP có tổng điểm gia sư đặt, đơn vị 1/100 điểm. */
+export type AttemptScoringDto = "equal_100" | "absolute_it" | "custom_points";
 
 /** Vị trí câu trong đề: Bắt buộc / Tự chọn 1 / Tự chọn 2. */
 export type QuestionSlotDto = "required" | "elective_1" | "elective_2";
@@ -31,6 +32,8 @@ export interface AttemptQuestionDto {
   options: string[] | null;
   /** Kiểu ô tự luận (snapshot): short = một dòng, long/null = nhiều dòng. */
   essayInputSize?: "short" | "long" | null;
+  /** Giới hạn ký tự câu trả lời tự luận (JP); null = không giới hạn. */
+  essayMaxChars?: number | null;
   /** Kiểu nhãn Câu Đúng/Sai (snapshot); null = ○/×. */
   tfLabelStyle?: TrueFalseLabelStyleDto | null;
   choiceIndex: number | null;
@@ -38,10 +41,17 @@ export interface AttemptQuestionDto {
   tfChoices: TrueFalseChoices | null;
   /** Câu điền vào ô trống: số ô + chữ đã gõ từng ô (null = bỏ trống). Loại khác = null. */
   blankCount?: number | null;
+  /** Câu điền ô trống dạng trắc nghiệm: phương án từng ô; null = tự gõ. */
+  blankChoices?: string[][] | null;
   blankAnswers?: BlankAnswers | null;
   /** Câu sắp xếp: chữ thẻ theo thứ tự học sinh xếp. Loại khác = null. */
   orderAnswer?: string[] | null;
   markedForReview: boolean;
+  /**
+   * Câu lớn chứa câu này (bản chụp lúc start). Các ý cùng `id` đứng liền nhau —
+   * hiện yêu cầu một lần, đánh số 3.1, 3.2. null = câu đứng riêng / câu của bộ.
+   */
+  compound?: { id: string; prompt: string } | null;
   correctIndex?: number | null;
   tfAnswerKey?: boolean[];
   /** Đáp án hợp lệ từng ô — chỉ có khi xem lại. */
@@ -62,6 +72,8 @@ export interface AttemptQuestionDto {
   /** Nhận xét gia sư cho câu tự luận (sau khi công bố kết quả). */
   feedback?: string | null;
   explanation?: string | null;
+  /** Câu điền vào ô trống: giải thích riêng từng ô — sau khi công bố kết quả. */
+  blankExplanations?: string[] | null;
   answerGuide?: string | null;
 }
 

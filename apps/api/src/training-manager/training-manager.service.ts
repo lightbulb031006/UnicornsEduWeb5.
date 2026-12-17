@@ -41,6 +41,7 @@ import { computeStaffSensitiveView } from 'src/common/staff-sensitive-view';
 import {
   assertCanEditClassManagerAllowanceRate,
   assertClassTrainingManagerUpdateAllowed,
+  assertTrainingManagerRateRequired,
   canAssignClassManager,
   canEditClassManagerAllowanceRate,
 } from './class-manager-allowance-policy';
@@ -205,19 +206,26 @@ export class TrainingManagerService {
         ? undefined
         : normalizeTrainingManagerRatePercent(dto.trainingManagerRatePercent);
 
-    // #276: % trợ cấp quản lý lớp chỉ Admin sửa; giao/gỡ quản lý theo
-    // `canAssignClassManager` (#277: Admin + Trưởng ban Đào tạo, mọi lớp).
-    // Chỉ xét phần thật sự đổi.
+    // % trợ cấp quản lý lớp: Admin + Trưởng ban Đào tạo (không tự sửa % của
+    // mình); giao/gỡ quản lý theo `canAssignClassManager` (#277). Chỉ xét phần
+    // thật sự đổi.
     const currentRate =
       existing.trainingManagerRatePercent == null
         ? null
         : toNumber(existing.trainingManagerRatePercent);
+    const finalStaffId =
+      nextStaffId !== undefined ? nextStaffId : existing.trainingManagerStaffId;
+    const finalRate = nextRate !== undefined ? nextRate : currentRate;
     assertClassTrainingManagerUpdateAllowed(policyActor, {
       changesManager:
         nextStaffId !== undefined &&
         nextStaffId !== existing.trainingManagerStaffId,
       changesRate: nextRate !== undefined && nextRate !== currentRate,
+      managerStaffIds: [existing.trainingManagerStaffId, finalStaffId],
     });
+    // Có Quản lý lớp thì bắt buộc % > 0 — tránh snapshot buổi học rỗng
+    // (quản lý không nhận trợ cấp cho các buổi tạo trong lúc % trống).
+    assertTrainingManagerRateRequired(finalStaffId, finalRate);
 
     // Gia sư kiêm quản lý lớp: staff `teacher` chưa thuộc Ban Đào Tạo được cấp
     // thêm `training` để quyền staff-ops / trợ cấp quản lý chạy như nhân sự Đào Tạo.
@@ -484,9 +492,11 @@ export class TrainingManagerService {
     sessionId: string,
     ratePercentInput: unknown,
   ): Promise<TrainingManagerSessionAllowanceDto> {
-    // #276: % trợ cấp quản lý lớp trên buổi — chỉ Admin.
+    // % trợ cấp quản lý lớp trên buổi — Admin + Trưởng ban Đào tạo; không
+    // được sửa % buổi mà chính mình là Quản lý lớp.
     assertCanEditClassManagerAllowanceRate(
       await resolveStaffPolicyActor(this.prisma, actor),
+      [staffId],
     );
 
     const ratePercent = normalizeTrainingManagerRatePercent(ratePercentInput);

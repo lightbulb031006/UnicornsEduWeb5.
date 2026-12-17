@@ -5,14 +5,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { LessonKind, QuestionType } from 'generated/enums';
-import { parseBlankAnswerKey } from '../attempt/fill-blank';
 import {
-  groupByMaterial,
-  seededRng,
-  setSlotOf,
-  shuffleOrderingCards,
-} from '../attempt/shuffle';
+  parseBlankAnswerKey,
+  parseBlankChoices,
+  parseBlankExplanations,
+} from '../attempt/fill-blank';
+import { lessonUnits, unitLabels } from '../attempt/compound-layout';
+import { seededRng, setSlotOf, shuffleOrderingCards } from '../attempt/shuffle';
 import { orderQuizAnswers } from './quiz-review-order';
+import { loadLmsProfile } from '../lms-profile/lms-profile';
 import { normalizeTrueFalseChoices } from '../attempt/grading';
 import { resolveAudioRefs } from '../question/audio-asset.service';
 import { setQuestionIdsForLesson } from '../question/set-lesson-sync';
@@ -20,6 +21,7 @@ import {
   ActionHistoryActor,
   CourseContentSupportService,
 } from './course-content-support.service';
+import { assertEssayWithinLimit } from '../attempt/essay-limit';
 
 @Injectable()
 export class LessonQuizService extends CourseContentSupportService {
@@ -56,6 +58,44 @@ export class LessonQuizService extends CourseContentSupportService {
     }));
   }
 
+  /**
+   * Xếp câu bài ôn theo bố cục tiết: câu đứng riêng, Bộ câu hỏi (liền khối) và
+   * Câu lớn (yêu cầu chung + các ý) — kèm nhãn hiển thị ("3", "4.1") và câu lớn
+   * chứa câu. Ôn nhẹ không có điểm nên câu lớn chỉ để hiển thị.
+   */
+  private async layoutQuizzes<
+    T extends {
+      id: string;
+      order: number;
+      compoundId: string | null;
+      question: { sharedMaterialId: string | null; setPosition: number | null };
+    },
+  >(lessonId: string, rows: T[]) {
+    const compounds = await this.prisma.compoundQuestion.findMany({
+      where: { lessonId },
+      select: { id: true, order: true, prompt: true },
+    });
+    const promptOf = new Map(compounds.map((c) => [c.id, c.prompt]));
+    const units = lessonUnits(rows, compounds, {
+      idOf: (r) => r.id,
+      orderOf: (r) => r.order,
+      compoundOf: (r) => r.compoundId,
+      setOf: (r) => setSlotOf(r.question),
+    });
+    const labels = unitLabels(units);
+    return units
+      .flatMap((u) =>
+        u.items.map((row) => ({
+          row,
+          compound:
+            u.kind === 'compound'
+              ? { id: u.compoundId, prompt: promptOf.get(u.compoundId) ?? '' }
+              : null,
+        })),
+      )
+      .map(({ row, compound }, i) => ({ ...row, label: labels[i], compound }));
+  }
+
   private async loadTheoryLesson(lessonId: string) {
     const lesson = await this.prisma.lesson.findUnique({
       where: { id: lessonId },
@@ -69,10 +109,26 @@ export class LessonQuizService extends CourseContentSupportService {
     return lesson;
   }
 
+  /** Thứ tự kế tiếp ở cấp ngoài cùng: sau mọi câu đứng riêng và mọi câu lớn. */
+  private async nextTopOrder(lessonId: string): Promise<number> {
+    const [quizzes, compounds] = await Promise.all([
+      this.prisma.lessonQuiz.aggregate({
+        where: { lessonId, compoundId: null },
+        _max: { order: true },
+      }),
+      this.prisma.compoundQuestion.aggregate({
+        where: { lessonId },
+        _max: { order: true },
+      }),
+    ]);
+    return Math.max(quizzes._max.order ?? -1, compounds._max.order ?? -1) + 1;
+  }
+
   async linkQuizQuestions(
     lessonId: string,
     questionIds: string[],
     actor: ActionHistoryActor,
+    compoundId: string | null = null,
   ): Promise<void> {
     const lesson = await this.loadTheoryLesson(lessonId);
     await this.assertCanManageOwnedAcademicContent(actor, lesson);
@@ -97,11 +153,29 @@ export class LessonQuizService extends CourseContentSupportService {
       }
     }
 
-    const maxOrder = await this.prisma.lessonQuiz.aggregate({
-      where: { lessonId },
-      _max: { order: true },
-    });
-    let nextOrder = (maxOrder._max.order ?? -1) + 1;
+    // Nối cuối bài ôn, hoặc cuối câu lớn khi gắn làm ý.
+    let nextOrder: number;
+    if (compoundId) {
+      if (!loadLmsProfile(process.env).compoundQuestions) {
+        throw new BadRequestException(
+          'Hồ sơ môn của hệ thống không có câu lớn.',
+        );
+      }
+      const compound = await this.prisma.compoundQuestion.findUnique({
+        where: { id: compoundId },
+        select: { lessonId: true },
+      });
+      if (!compound || compound.lessonId !== lessonId) {
+        throw new NotFoundException('Câu lớn không có trong tiết.');
+      }
+      const { _max } = await this.prisma.lessonQuiz.aggregate({
+        where: { lessonId, compoundId },
+        _max: { order: true },
+      });
+      nextOrder = (_max.order ?? -1) + 1;
+    } else {
+      nextOrder = await this.nextTopOrder(lessonId);
+    }
 
     await this.prisma.$transaction(async (tx) => {
       for (const questionId of questionIds) {
@@ -110,7 +184,7 @@ export class LessonQuizService extends CourseContentSupportService {
         });
         if (!existing) {
           await tx.lessonQuiz.create({
-            data: { lessonId, questionId, order: nextOrder++ },
+            data: { lessonId, questionId, compoundId, order: nextOrder++ },
           });
         }
       }
@@ -184,11 +258,7 @@ export class LessonQuizService extends CourseContentSupportService {
     });
     if (already > 0) throw new BadRequestException('Bộ đã có trong bài ôn.');
 
-    const { _max } = await this.prisma.lessonQuiz.aggregate({
-      where: { lessonId },
-      _max: { order: true },
-    });
-    const start = (_max.order ?? -1) + 1;
+    const start = await this.nextTopOrder(lessonId);
     await this.prisma.$transaction(async (tx) => {
       await tx.lessonQuiz.createMany({
         data: questionIds.map((questionId, i) => ({
@@ -256,8 +326,11 @@ export class LessonQuizService extends CourseContentSupportService {
             explanation: true,
             answerGuide: true,
             essayInputSize: true,
+            essayMaxChars: true,
             tfLabelStyle: true,
             blankAnswerKey: true,
+            blankChoices: true,
+            blankExplanations: true,
             audioId: true,
             sharedMaterialId: true,
             setPosition: true,
@@ -268,7 +341,7 @@ export class LessonQuizService extends CourseContentSupportService {
         },
       },
     });
-    return this.withQuizAudio(rows);
+    return this.withQuizAudio(await this.layoutQuizzes(lessonId, rows));
   }
 
   async getLessonQuizzesForStudent(lessonId: string, studentId: string) {
@@ -287,8 +360,11 @@ export class LessonQuizService extends CourseContentSupportService {
             explanation: true,
             answerGuide: true,
             essayInputSize: true,
+            essayMaxChars: true,
             tfLabelStyle: true,
             blankAnswerKey: true,
+            blankChoices: true,
+            blankExplanations: true,
             audioId: true,
             sharedMaterialId: true,
             setPosition: true,
@@ -302,8 +378,9 @@ export class LessonQuizService extends CourseContentSupportService {
 
     // Học sinh chỉ biết số ô trống, không thấy đáp án hợp lệ. Thẻ câu sắp xếp
     // xáo theo seed học sinh + câu: tải lại không đổi thứ tự, không lộ đáp án.
-    // Câu cùng Bộ câu hỏi đứng liền nhau (tại câu đầu của khối), theo thứ tự bộ.
-    const grouped = groupByMaterial(quizzes, (q) => setSlotOf(q.question));
+    // Câu cùng Bộ câu hỏi đứng liền nhau (tại câu đầu của khối), theo thứ tự bộ;
+    // ý của Câu lớn đứng liền nhau dưới yêu cầu chung.
+    const grouped = await this.layoutQuizzes(lessonId, quizzes);
     return this.withQuizAudio(
       grouped.map((q) => ({
         ...q,
@@ -321,6 +398,15 @@ export class LessonQuizService extends CourseContentSupportService {
           correctIndex: null,
           tfAnswerKey: [],
           blankAnswerKey: null,
+          // Phương án ô trắc nghiệm không lộ đáp án — học sinh cần để chọn.
+          blankChoices:
+            q.question.type === QuestionType.fill_blank
+              ? parseBlankChoices(q.question.blankChoices)
+              : null,
+          blankExplanations:
+            q.question.type === QuestionType.fill_blank
+              ? parseBlankExplanations(q.question.blankExplanations)
+              : null,
           blankCount:
             q.question.type === QuestionType.fill_blank
               ? parseBlankAnswerKey(q.question.blankAnswerKey).length
@@ -344,12 +430,14 @@ export class LessonQuizService extends CourseContentSupportService {
   ) {
     await this.loadTheoryLesson(lessonId);
 
-    const linkedQuestionIds = (
-      await this.prisma.lessonQuiz.findMany({
-        where: { lessonId },
-        select: { questionId: true },
-      })
-    ).map((q) => q.questionId);
+    const linked = await this.prisma.lessonQuiz.findMany({
+      where: { lessonId },
+      select: {
+        questionId: true,
+        question: { select: { essayMaxChars: true } },
+      },
+    });
+    const linkedQuestionIds = linked.map((q) => q.questionId);
 
     const linkedQuestionIdSet = new Set(linkedQuestionIds);
     const invalid = answers.filter(
@@ -358,6 +446,13 @@ export class LessonQuizService extends CourseContentSupportService {
     if (invalid.length) {
       throw new BadRequestException('Một số câu hỏi không thuộc tiết học này');
     }
+    assertEssayWithinLimit(
+      linked.map((q) => ({
+        questionId: q.questionId,
+        essayMaxChars: q.question.essayMaxChars,
+      })),
+      answers,
+    );
 
     await this.prisma.$transaction(
       answers.map((a) =>
@@ -416,8 +511,11 @@ export class LessonQuizService extends CourseContentSupportService {
             explanation: true,
             answerGuide: true,
             essayInputSize: true,
+            essayMaxChars: true,
             tfLabelStyle: true,
             blankAnswerKey: true,
+            blankChoices: true,
+            blankExplanations: true,
             audioId: true,
             sharedMaterialId: true,
             setPosition: true,
@@ -446,8 +544,11 @@ export class LessonQuizService extends CourseContentSupportService {
             explanation: true,
             answerGuide: true,
             essayInputSize: true,
+            essayMaxChars: true,
             tfLabelStyle: true,
             blankAnswerKey: true,
+            blankChoices: true,
+            blankExplanations: true,
             audioId: true,
             sharedMaterialId: true,
             setPosition: true,
@@ -458,16 +559,30 @@ export class LessonQuizService extends CourseContentSupportService {
         },
       },
     });
-    const quizzes = await this.prisma.lessonQuiz.findMany({
-      where: { lessonId },
-      select: { questionId: true, order: true },
-    });
+    const quizzes = await this.layoutQuizzes(
+      lessonId,
+      await this.prisma.lessonQuiz.findMany({
+        where: { lessonId },
+        select: {
+          id: true,
+          questionId: true,
+          order: true,
+          compoundId: true,
+          question: { select: { sharedMaterialId: true, setPosition: true } },
+        },
+      }),
+    );
+    const placed = new Map(quizzes.map((q, i) => [q.questionId, { i, q }]));
     return this.withQuizAudio(
       orderQuizAnswers(
         rows,
-        new Map(quizzes.map((q) => [q.questionId, q.order])),
+        new Map([...placed].map(([id, { i }]) => [id, i])),
         (a) => setSlotOf(a.question),
-      ),
+      ).map((a) => ({
+        ...a,
+        label: placed.get(a.questionId)?.q.label ?? null,
+        compound: placed.get(a.questionId)?.q.compound ?? null,
+      })),
     );
   }
 }

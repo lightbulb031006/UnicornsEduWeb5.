@@ -175,7 +175,7 @@ function QuestionRates({ data }: { data: PracticeStatsDto }) {
               return (
                 <li key={q.questionId}>
                   <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-                    <span className="text-text-secondary">Câu {q.order}</span>
+                    <span className="text-text-secondary">Câu {q.label ?? q.order}</span>
                     <span
                       className={cn("tabular-nums", low ? "text-error" : "text-text-muted")}
                     >
@@ -195,6 +195,42 @@ function QuestionRates({ data }: { data: PracticeStatsDto }) {
             })}
           </ul>
         )}
+        {data.compounds?.length ? (
+          <div className="space-y-2 border-t border-border-default pt-3">
+            <p className="text-sm font-medium text-text-primary">
+              Điểm đạt theo câu lớn
+            </p>
+            <ul className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {data.compounds.map((c) => {
+                const pct = Math.round(c.scoreRate * 100);
+                const low = c.sampleCount > 0 && c.scoreRate < LOW_CORRECT_RATE;
+                return (
+                  <li key={c.compoundId}>
+                    <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
+                      <span className="min-w-0 truncate text-text-secondary">
+                        Câu {c.label} · Câu lớn
+                      </span>
+                      <span
+                        className={cn(
+                          "shrink-0 tabular-nums",
+                          low ? "text-error" : "text-text-muted",
+                        )}
+                      >
+                        {c.sampleCount === 0 ? "—" : `${pct}% · ${c.sampleCount} HS`}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-bg-secondary">
+                      <div
+                        className={cn("h-full rounded-full", low ? "bg-error" : "bg-success")}
+                        style={{ width: `${c.sampleCount === 0 ? 0 : pct}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

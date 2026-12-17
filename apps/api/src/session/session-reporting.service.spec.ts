@@ -97,7 +97,10 @@ describe('SessionReportingService', () => {
       resolveClassViewerActor: jest.fn(),
       resolveClassAccess: jest.fn(),
     };
-    const prisma = { session: { findMany: jest.fn() } };
+    const prisma = {
+      session: { findMany: jest.fn() },
+      class: { findMany: jest.fn().mockResolvedValue([]) },
+    };
     let reporting: SessionReportingService;
 
     beforeEach(() => {
@@ -225,6 +228,7 @@ describe('SessionReportingService', () => {
     type FindManyArgs = { include: Record<string, unknown> };
     const prisma = {
       session: { findMany: jest.fn<Promise<unknown[]>, [FindManyArgs]>() },
+      class: { findMany: jest.fn().mockResolvedValue([]) },
     };
     let reporting: SessionReportingService;
 

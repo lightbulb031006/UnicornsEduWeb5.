@@ -4,7 +4,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ClassStatus, StaffStatus, UserStatus } from 'generated/enums';
+import {
+  ClassStatus,
+  StaffStatus,
+  SurveyDeadlineExtensionStatus,
+  UserStatus,
+} from 'generated/enums';
 import {
   ActionHistoryActor,
   ActionHistoryService,
@@ -12,10 +17,16 @@ import {
 import { getUserFullNameFromParts } from 'src/common/user-name.util';
 import { NotificationService } from 'src/notification/notification.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { ACTIVE_STANDING_TEACHER } from 'src/class/standing-teacher-filter';
 import {
   getVietnamToday,
   isSurveyDeadlineBlockActive,
 } from './survey-deadline-block';
+import {
+  loadSurveyClassExtensionDates,
+  resolveEffectiveSurveyEndDate,
+  surveyClassKey,
+} from './survey-effective-deadline';
 import {
   classRequiredForSurveyWhere,
   FIRST_SESSION_SELECT,
@@ -367,6 +378,7 @@ export class SurveyService {
       },
       select: {
         teachers: {
+          where: ACTIVE_STANDING_TEACHER,
           select: {
             teacher: {
               select: {
@@ -648,14 +660,16 @@ export class SurveyService {
       this.prisma.class.findMany({
         where: {
           status: ClassStatus.running,
-          teachers: { some: { teacherId: staffId } },
+          teachers: {
+            some: { teacherId: staffId, ...ACTIVE_STANDING_TEACHER },
+          },
         },
         select: {
           id: true,
           name: true,
           sessions: FIRST_SESSION_SELECT,
           teachers: {
-            where: { teacherId: staffId },
+            where: { teacherId: staffId, ...ACTIVE_STANDING_TEACHER },
             select: { createdAt: true },
           },
         },
@@ -689,6 +703,40 @@ export class SurveyService {
       reportedRows.map((row) => `${row.classId}::${row.surveyId}`),
     );
 
+    const openSurveyIds = openSurveys.map((survey) => survey.id);
+    const [extensionDates, extensionRequests] = await Promise.all([
+      loadSurveyClassExtensionDates(this.prisma, {
+        classIds,
+        surveyIds: openSurveyIds,
+      }),
+      this.prisma.surveyDeadlineExtension.findMany({
+        where: {
+          classId: { in: classIds },
+          surveyId: { in: openSurveyIds },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          classId: true,
+          surveyId: true,
+          status: true,
+          requestedDate: true,
+          reason: true,
+          rejectReason: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+    // Chỉ yêu cầu MỚI NHẤT của từng cặp quyết định trạng thái hiển thị: đang chờ →
+    // «Đang chờ duyệt»; bị từ chối → lý do từ chối; đã duyệt / đã huỷ → không hiện gì
+    // (lần từ chối cũ hơn không còn liên quan). Pending luôn là mới nhất vì mỗi cặp
+    // chỉ có tối đa một yêu cầu chờ.
+    const latestByKey = new Map<string, (typeof extensionRequests)[number]>();
+    for (const row of extensionRequests) {
+      const key = surveyClassKey(row.classId, row.surveyId);
+      if (!latestByKey.has(key)) latestByKey.set(key, row);
+    }
+
     const vietnamToday = getVietnamToday();
     const warnings: TeacherSurveyWarningDto[] = [];
     for (const classItem of classes) {
@@ -703,13 +751,49 @@ export class SurveyService {
         )
         .filter((survey) => isSurveyRequiredFor(survey.createdAt, subject))
         .filter((survey) => !reportedKeys.has(`${classItem.id}::${survey.id}`))
-        .map((survey) => ({
-          surveyId: survey.id,
-          name: survey.name ?? '',
-          startDate: toIsoDate(survey.startDate),
-          endDate: toIsoDate(survey.endDate),
-          blocking: isSurveyDeadlineBlockActive(survey.endDate, vietnamToday),
-        }));
+        .map((survey) => {
+          const key = surveyClassKey(classItem.id, survey.id);
+          const extensionDate = extensionDates.get(key) ?? null;
+          const effectiveEndDate = resolveEffectiveSurveyEndDate(
+            survey.endDate,
+            extensionDate,
+          );
+          const latest = latestByKey.get(key);
+          const pending =
+            latest?.status === SurveyDeadlineExtensionStatus.pending
+              ? latest
+              : undefined;
+          const rejection =
+            latest?.status === SurveyDeadlineExtensionStatus.rejected
+              ? latest
+              : undefined;
+          return {
+            surveyId: survey.id,
+            name: survey.name ?? '',
+            startDate: toIsoDate(survey.startDate),
+            endDate: toIsoDate(effectiveEndDate),
+            surveyEndDate: toIsoDate(survey.endDate),
+            extensionDate: toIsoDate(extensionDate),
+            blocking: isSurveyDeadlineBlockActive(
+              effectiveEndDate,
+              vietnamToday,
+            ),
+            pendingExtension: pending
+              ? {
+                  id: pending.id,
+                  requestedDate: toIsoDate(pending.requestedDate) ?? '',
+                  reason: pending.reason,
+                }
+              : null,
+            latestRejection: rejection
+              ? {
+                  id: rejection.id,
+                  requestedDate: toIsoDate(rejection.requestedDate) ?? '',
+                  rejectReason: rejection.rejectReason,
+                }
+              : null,
+          };
+        });
 
       if (pendingSurveys.length) {
         warnings.push({
@@ -725,7 +809,8 @@ export class SurveyService {
 
   /**
    * Cảnh báo cho kế toán chi: nhân sự (gia sư) chưa báo cáo bài khảo sát đã quá hạn
-   * (endDate < hôm nay), bỏ lớp/gia sư được miễn (`isSurveyRequiredFor`).
+   * (hạn áp cho lớp < hôm nay — tính cả **hạn riêng**), bỏ lớp/gia sư được miễn
+   * (`isSurveyRequiredFor`).
    */
   async getAccountantWarnings(
     viewerUserId: string,
@@ -762,6 +847,7 @@ export class SurveyService {
         name: true,
         sessions: FIRST_SESSION_SELECT,
         teachers: {
+          where: ACTIVE_STANDING_TEACHER,
           select: {
             createdAt: true,
             teacher: {
@@ -789,6 +875,10 @@ export class SurveyService {
     const reportedKeys = new Set(
       reportedRows.map((row) => `${row.classId}::${row.surveyId}`),
     );
+    const extensionDates = await loadSurveyClassExtensionDates(this.prisma, {
+      classIds,
+      surveyIds: closedSurveys.map((survey) => survey.id),
+    });
 
     type Bucket = {
       staffId: string;
@@ -805,6 +895,12 @@ export class SurveyService {
       for (const classItem of runningClasses) {
         if (excludedIds.has(classItem.id)) continue;
         if (reportedKeys.has(`${classItem.id}::${survey.id}`)) continue;
+        const effectiveEndDate = resolveEffectiveSurveyEndDate(
+          survey.endDate,
+          extensionDates.get(surveyClassKey(classItem.id, survey.id)),
+        );
+        // Lớp có hạn riêng chưa qua thì chưa quá hạn.
+        if (!effectiveEndDate || effectiveEndDate >= today) continue;
 
         for (const entry of classItem.teachers) {
           const teacher = entry.teacher;

@@ -852,6 +852,8 @@ export class LessonService {
           status,
           priority,
           dueDate,
+          // Mốc báo cáo tiến độ (CONTEXT.md «Mốc báo cáo») bắt đầu = dueDate.
+          reportMilestoneDate: dueDate,
         },
       });
 
@@ -909,7 +911,15 @@ export class LessonService {
     }
 
     if (data.dueDate !== undefined) {
-      updateData.dueDate = toDateOnlyOrNull(data.dueDate);
+      const nextDueDate = toDateOnlyOrNull(data.dueDate);
+      updateData.dueDate = nextDueDate;
+      // Sửa dueDate đặt lại mốc báo cáo = dueDate mới (kể cả task cũ được miễn chặn).
+      if (
+        (nextDueDate?.getTime() ?? null) !==
+        (existingTask.dueDate?.getTime() ?? null)
+      ) {
+        updateData.reportMilestoneDate = nextDueDate;
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {

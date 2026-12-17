@@ -52,6 +52,11 @@ import {
   ReorderAchievementsDto,
   UpdateAchievementDto,
 } from 'src/dtos/achievement.dto';
+import {
+  CreateManagedBonusDto,
+  UpdateManagedBonusDto,
+} from 'src/dtos/bonus.dto';
+import { BonusService } from 'src/bonus/bonus.service';
 import { TrainingTutorService } from './training-tutor.service';
 
 type UploadedImage = { buffer: Buffer; mimetype: string; size: number };
@@ -64,6 +69,7 @@ export class TrainingTutorController {
   constructor(
     private readonly trainingTutorService: TrainingTutorService,
     private readonly achievementService: AchievementService,
+    private readonly bonusService: BonusService,
   ) {}
 
   @Get()
@@ -387,9 +393,9 @@ export class TrainingTutorController {
 
   @Get(':id/bonuses')
   @ApiOperation({
-    summary: 'Trưởng ban Đào tạo: xem thưởng của cấp dưới (chỉ đọc)',
+    summary: 'Trưởng ban Đào tạo: xem thưởng của cấp dưới',
     description:
-      'Thưởng không phải thu nhập cá nhân nên Trưởng ban xem được, có số tiền. Không có API tạo/sửa/xoá thưởng cho Trưởng ban.',
+      'Thưởng không phải thu nhập cá nhân nên Trưởng ban xem được, có số tiền. Thêm/sửa/xoá thưởng/phạt chờ thanh toán qua POST/PATCH/DELETE cùng prefix.',
   })
   @ApiParam({ name: 'id', description: 'Staff id (UNISTAFF-…)' })
   @ApiResponse({ status: 200, description: 'Danh sách thưởng.' })
@@ -405,6 +411,112 @@ export class TrainingTutorController {
     @Query() query: TrainingTutorMonthQueryDto,
   ) {
     return this.trainingTutorService.listBonuses(user, staffId, query);
+  }
+
+  @Post(':id/bonuses')
+  @ApiOperation({
+    summary: 'Trưởng ban Đào tạo: thêm thưởng/phạt cho nhân sự dưới cấp',
+    description:
+      'Số âm = phạt. Người nhận lấy từ URL, trạng thái luôn «Chờ thanh toán» (thanh toán vẫn do Admin / Kế toán chi). Ghi action_history.',
+  })
+  @ApiParam({ name: 'id', description: 'Staff id (UNISTAFF-…)' })
+  @ApiBody({ type: CreateManagedBonusDto })
+  @ApiResponse({ status: 201, description: 'Khoản thưởng đã tạo.' })
+  @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Không phải Trưởng ban Đào tạo hoặc người đích không phải cấp dưới.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy nhân sự / khoản thưởng.',
+  })
+  async createBonus(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', new ParseStaffIdPipe()) staffId: string,
+    @Body() data: CreateManagedBonusDto,
+  ) {
+    const targetId = await this.trainingTutorService.assertCanManageBonuses(
+      user,
+      staffId,
+    );
+    return this.bonusService.createManagedBonus(targetId, data, {
+      userId: user.id,
+      userEmail: user.email,
+      roleType: user.roleType,
+    });
+  }
+
+  @Patch(':id/bonuses/:bonusId')
+  @ApiOperation({
+    summary: 'Trưởng ban Đào tạo: sửa thưởng/phạt chờ thanh toán',
+    description:
+      'Chỉ khoản còn «Chờ thanh toán» và thuộc đúng nhân sự trên URL. Không đổi người nhận / trạng thái.',
+  })
+  @ApiParam({ name: 'id', description: 'Staff id (UNISTAFF-…)' })
+  @ApiParam({ name: 'bonusId', description: 'Bonus id' })
+  @ApiBody({ type: UpdateManagedBonusDto })
+  @ApiResponse({ status: 200, description: 'Khoản thưởng sau khi sửa.' })
+  @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Không phải Trưởng ban Đào tạo hoặc người đích không phải cấp dưới. Hoặc khoản đã thanh toán.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy nhân sự / khoản thưởng.',
+  })
+  async updateBonus(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', new ParseStaffIdPipe()) staffId: string,
+    @Param('bonusId', new ParseUUIDPipe({ version: '4' })) bonusId: string,
+    @Body() data: UpdateManagedBonusDto,
+  ) {
+    const targetId = await this.trainingTutorService.assertCanManageBonuses(
+      user,
+      staffId,
+    );
+    return this.bonusService.updateManagedBonus(targetId, bonusId, data, {
+      userId: user.id,
+      userEmail: user.email,
+      roleType: user.roleType,
+    });
+  }
+
+  @Delete(':id/bonuses/:bonusId')
+  @ApiOperation({
+    summary: 'Trưởng ban Đào tạo: xoá thưởng/phạt chờ thanh toán',
+    description:
+      'Chỉ khoản còn «Chờ thanh toán» và thuộc đúng nhân sự trên URL. Ghi action_history.',
+  })
+  @ApiParam({ name: 'id', description: 'Staff id (UNISTAFF-…)' })
+  @ApiParam({ name: 'bonusId', description: 'Bonus id' })
+  @ApiResponse({ status: 200, description: 'Đã xoá.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Không phải Trưởng ban Đào tạo hoặc người đích không phải cấp dưới. Hoặc khoản đã thanh toán.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy nhân sự / khoản thưởng.',
+  })
+  async deleteBonus(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', new ParseStaffIdPipe()) staffId: string,
+    @Param('bonusId', new ParseUUIDPipe({ version: '4' })) bonusId: string,
+  ) {
+    const targetId = await this.trainingTutorService.assertCanManageBonuses(
+      user,
+      staffId,
+    );
+    return this.bonusService.deleteManagedBonus(targetId, bonusId, {
+      userId: user.id,
+      userEmail: user.email,
+      roleType: user.roleType,
+    });
   }
 
   @Patch(':id/professional-profile')

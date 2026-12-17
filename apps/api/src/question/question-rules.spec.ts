@@ -181,6 +181,75 @@ describe('Câu điền vào ô trống (fill_blank)', () => {
   });
 });
 
+describe('Câu điền ô trống dạng trắc nghiệm (blankChoices)', () => {
+  const ok = {
+    type: 'fill_blank',
+    content: '<p>才能が[[___]]人は[[___]]。</p>',
+    blankAnswerKey: [['ある'], ['目立つ']],
+    blankChoices: [
+      ['ある', 'ない', 'いる', 'する'],
+      ['目立つ', '立つ'],
+    ],
+  };
+  it('nhận 2–6 phương án mỗi ô, đáp án là một phương án', () => {
+    expect(questionShapeError(ok, JP)).toBeNull();
+    expect(questionShapeError({ ...ok, blankChoices: null }, JP)).toBeNull();
+  });
+  it('số ô phương án phải khớp số ô', () => {
+    expect(
+      questionShapeError({ ...ok, blankChoices: [['ある', 'ない']] }, JP),
+    ).toBe('Câu trắc nghiệm ô trống cần phương án cho đủ 2 ô.');
+  });
+  it('mỗi ô 2–6 phương án, không rỗng, không trùng', () => {
+    expect(
+      questionShapeError(
+        { ...ok, blankChoices: [['ある'], ['目立つ', '立つ']] },
+        JP,
+      ),
+    ).toBe('Ô 1 cần 2–6 phương án.');
+    expect(
+      questionShapeError(
+        {
+          ...ok,
+          blankChoices: [
+            ['ある', ' '],
+            ['目立つ', '立つ'],
+          ],
+        },
+        JP,
+      ),
+    ).toBe('Ô 1 có phương án để trống.');
+    expect(
+      questionShapeError(
+        {
+          ...ok,
+          blankChoices: [
+            ['ある', ' ある'],
+            ['目立つ', '立つ'],
+          ],
+        },
+        JP,
+      ),
+    ).toBe('Ô 1 có phương án trùng nhau.');
+  });
+  it('đáp án phải đúng một phương án của ô', () => {
+    expect(
+      questionShapeError({ ...ok, blankAnswerKey: [['ある'], ['x']] }, JP),
+    ).toBe('Ô 2 phải chọn đúng một phương án là đáp án.');
+    expect(
+      questionShapeError(
+        { ...ok, blankAnswerKey: [['ある', 'ない'], ['目立つ']] },
+        JP,
+      ),
+    ).toBe('Ô 1 phải chọn đúng một phương án là đáp án.');
+  });
+  it('loại khác không có phương án ô', () => {
+    expect(
+      questionShapeError({ type: 'essay', blankChoices: [['a', 'b']] }, JP),
+    ).toBe('Chỉ câu điền vào ô trống có phương án ô trống.');
+  });
+});
+
 describe('kiểu ô tự luận (essayInputSize)', () => {
   const ENG = lmsProfileConfig('eng');
   it.each(['short', 'long'] as const)('JP nhận tự luận ô %s', (size) => {
@@ -206,6 +275,38 @@ describe('kiểu ô tự luận (essayInputSize)', () => {
         JP,
       ),
     ).toBe('Chỉ câu tự luận có kiểu ô nhập.');
+  });
+});
+
+describe('giới hạn ký tự tự luận (essayMaxChars)', () => {
+  const ENG = lmsProfileConfig('eng');
+  it.each([1, 200, 5000])('JP nhận giới hạn %i', (n) => {
+    expect(
+      questionShapeError({ type: 'essay', essayMaxChars: n }, JP),
+    ).toBeNull();
+  });
+  it('null = không giới hạn', () => {
+    expect(
+      questionShapeError({ type: 'essay', essayMaxChars: null }, JP),
+    ).toBeNull();
+  });
+  it.each([0, -3, 5001, 1.5])('JP từ chối giới hạn %s', (n) => {
+    expect(questionShapeError({ type: 'essay', essayMaxChars: n }, JP)).toBe(
+      'Giới hạn ký tự phải là số nguyên 1–5000.',
+    );
+  });
+  it('ENG từ chối giới hạn ký tự', () => {
+    expect(questionShapeError({ type: 'essay', essayMaxChars: 100 }, ENG)).toBe(
+      'Hồ sơ ENG không có giới hạn ký tự câu tự luận.',
+    );
+  });
+  it('câu không phải tự luận không có giới hạn ký tự', () => {
+    expect(
+      questionShapeError(
+        { type: 'true_false', tfAnswerKey: [true], essayMaxChars: 10 },
+        JP,
+      ),
+    ).toBe('Chỉ câu tự luận có giới hạn ký tự.');
   });
 });
 
@@ -265,5 +366,49 @@ describe('Câu sắp xếp (ordering)', () => {
     expect(questionShapeError({ ...ok, tfAnswerKey: [true] }, JP)).toBe(
       'Câu sắp xếp không có đáp án Đúng/Sai.',
     );
+  });
+});
+
+describe('Câu điền ô trống: giải thích từng ô (blankExplanations)', () => {
+  const ok = {
+    type: 'fill_blank',
+    content: '<p>才能が[[___]]人は[[___]]。</p>',
+    blankAnswerKey: [['ある'], ['目立つ']],
+    blankExplanations: ['「ある」: vật vô tri', ''],
+  };
+  it('nhận mỗi ô một chuỗi, ô rỗng = không có', () => {
+    expect(questionShapeError(ok, JP)).toBeNull();
+    expect(
+      questionShapeError({ ...ok, blankExplanations: null }, JP),
+    ).toBeNull();
+  });
+  it('độ dài phải bằng số ô, mỗi phần tử là chuỗi', () => {
+    expect(questionShapeError({ ...ok, blankExplanations: ['x'] }, JP)).toBe(
+      'Giải thích từng ô cần đủ 2 ô.',
+    );
+    expect(questionShapeError({ ...ok, blankExplanations: ['x', 1] }, JP)).toBe(
+      'Giải thích từng ô cần đủ 2 ô.',
+    );
+  });
+  it('mỗi ô tối đa 5000 ký tự', () => {
+    expect(
+      questionShapeError(
+        { ...ok, blankExplanations: ['', 'あ'.repeat(5001)] },
+        JP,
+      ),
+    ).toBe('Giải thích ô 2 tối đa 5000 ký tự.');
+  });
+  it('loại khác không được có giải thích từng ô', () => {
+    expect(
+      questionShapeError(
+        {
+          type: 'true_false',
+          content: 'x',
+          tfAnswerKey: [true],
+          blankExplanations: ['x'],
+        },
+        JP,
+      ),
+    ).toBe('Chỉ câu điền vào ô trống có giải thích từng ô.');
   });
 });

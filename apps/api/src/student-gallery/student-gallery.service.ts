@@ -5,6 +5,10 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  assertCanManageStudentAccount,
+  type StudentAccountScopeActor,
+} from '../common/student-account-scope';
+import {
   createSignedStorageUrl,
   removeStorageObjects,
   uploadStorageObject,
@@ -96,6 +100,18 @@ export class StudentGalleryService {
     if (!student) {
       throw new NotFoundException('Student not found.');
     }
+  }
+
+  /**
+   * Phạm vi sửa ảnh feedback học sinh trên route admin: Admin / Trưởng phòng Sale
+   * & CSKH được mọi học sinh; CSKH chỉ học sinh mình đang chăm sóc (ngoài phạm vi
+   * → 404). Guard route đã chặn role khác trước khi tới đây.
+   */
+  async assertCanEditStudentGallery(
+    studentId: string,
+    actor: StudentAccountScopeActor,
+  ) {
+    await assertCanManageStudentAccount(this.prisma, actor, studentId);
   }
 
   async list(studentId: string) {

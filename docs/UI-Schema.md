@@ -400,6 +400,20 @@ export default {
 };
 ```
 
+#### Font chữ (typography)
+
+- `--font-sans` (Tailwind `@theme inline` trong `apps/web/app/globals.css`) = `var(--font-jp), ui-sans-serif, system-ui, …`. Preflight Tailwind áp font này ở `html`, nên các class biến của `next/font` gắn trên `<html>` (`apps/web/app/layout.tsx`), không phải `<body>`.
+- **Tiếng Nhật — UD Digi Kyokasho N** (kiểu 教科書体, theo yêu cầu bộ phận JP): `next/font/local`, file `apps/web/app/fonts/UDDigiKyokashoN-{R,B}.jp.woff2` (R = weight 400, B = weight 700; `font-semibold`/600 dùng B).
+  - File đã **subset chỉ glyph Nhật** (kana, kanji U+4E00–9FFF, dấu câu CJK, full-width) từ face `N` (index 0) của file TTC gốc, ~1,9 MB / ~2,2 MB.
+  - `unicode-range` giới hạn cùng dải → chữ Việt/Latin vẫn là font hệ thống; trang không có ký tự Nhật không tải font. `preload: false`, `adjustFontFallback: false` (tránh face fallback có `size-adjust` làm lệch chữ Latin).
+  - Sinh lại (cần `fonttools` + `brotli`):
+    ```bash
+    python3 -m fontTools.subset UDDIGIKYOKASHON-R.TTC --font-number=0 \
+      --unicodes="U+3000-30FF,U+31F0-31FF,U+3220-3243,U+3280-337F,U+4E00-9FFF,U+F900-FAFF,U+FF00-FFEF" \
+      --layout-features='*' --flavor=woff2 --output-file=UDDigiKyokashoN-R.jp.woff2
+    ```
+  - **License:** font Morisawa đi kèm Windows ("Microsoft supplied font", fsType = 4 — preview & print). Self-host trên web là quyết định của team, chưa có license webfont từ Morisawa.
+
 ### 3.6 Accessibility
 
 - Minimum compliance target: **WCAG AA**.

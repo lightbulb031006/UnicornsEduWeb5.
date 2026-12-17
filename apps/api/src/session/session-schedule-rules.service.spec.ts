@@ -566,7 +566,8 @@ describe('SessionScheduleRulesService', () => {
       ).resolves.toEqual([]);
     });
 
-    it('still raises alert when a teacher outside the class taught the slot', async () => {
+    it('does not raise alert when a teacher outside the class taught the slot', async () => {
+      // Gia sư ngoài lớp dạy thay / dạy chung đúng slot vẫn tính là đã dạy.
       prisma.class.findUnique.mockResolvedValue(classFixture);
       prisma.session.findMany.mockResolvedValue([
         {
@@ -580,12 +581,28 @@ describe('SessionScheduleRulesService', () => {
 
       await expect(
         service.getMissedTeachingAlertsByClass('class-1', 7),
-      ).resolves.toEqual([
-        expect.objectContaining({
+      ).resolves.toEqual([]);
+    });
+
+    it('counts another teacher session when listing alerts for one teacher', async () => {
+      prisma.class.findUnique.mockResolvedValue(classFixture);
+      prisma.session.findMany.mockResolvedValue([
+        {
           classId: 'class-1',
-          originalDate: '2026-06-01',
-        }),
+          teacherId: 'teacher-outsider',
+          date: new Date(Date.UTC(2026, 5, 1)),
+          startTime: new Date('1970-01-01T09:00:00.000Z'),
+        },
       ]);
+      prisma.makeupScheduleEvent.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.getMissedTeachingAlertsByClass('class-1', 7, 'teacher-1'),
+      ).resolves.toEqual([]);
+      const [sessionQuery] = prisma.session.findMany.mock.calls[0] as [
+        { where: Record<string, unknown> },
+      ];
+      expect(sessionQuery.where).not.toHaveProperty('teacherId');
     });
   });
 

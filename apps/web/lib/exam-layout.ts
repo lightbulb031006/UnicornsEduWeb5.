@@ -26,6 +26,10 @@ export interface ExamQuestionView<Q> {
   partHeader: string | null;
   /** Tiêu đề nhóm tự chọn hiện trước câu này (lần đầu gặp nhóm). */
   groupHeader: string | null;
+  /** Nhãn hiển thị trong thẻ câu: "3" hoặc "3.1" với ý của câu lớn. */
+  label?: string;
+  /** Yêu cầu câu lớn hiện trước ý đầu tiên của câu lớn (CONTEXT.md — Câu lớn). */
+  compoundHeader?: { number: number; prompt: string } | null;
 }
 
 export type ElectiveGroupNames = {
@@ -33,7 +37,9 @@ export type ElectiveGroupNames = {
   elective_2: string | null;
 };
 
-type LayoutQuestion = Pick<AttemptQuestionDto, "type" | "slot">;
+type LayoutQuestion = Pick<AttemptQuestionDto, "type" | "slot"> & {
+  compound?: { id: string; prompt: string } | null;
+};
 
 export function electiveGroupTitle(
   slot: Exclude<QuestionSlotDto, "required">,
@@ -50,28 +56,45 @@ export function buildExamLayout<Q extends LayoutQuestion>(
   names?: ElectiveGroupNames | null,
 ): ExamQuestionView<Q>[] {
   if (scoring !== "absolute_it") {
-    return questions.map((question, i) => ({
-      question,
-      number: i + 1,
-      shortLabel: String(i + 1),
-      partHeader: null,
-      groupHeader: null,
-    }));
+    // Ý của câu lớn (liền nhau, cùng compound.id) dùng chung một số: 3.1, 3.2.
+    let n = 0;
+    let child = 0;
+    return questions.map((question, i) => {
+      const compound = question.compound ?? null;
+      const prevId = i > 0 ? questions[i - 1].compound?.id : undefined;
+      const continues = compound !== null && prevId === compound.id;
+      if (!continues) n += 1;
+      child = continues ? child + 1 : 1;
+      const label = compound ? `${n}.${child}` : String(n);
+      return {
+        question,
+        number: n,
+        shortLabel: label,
+        label,
+        partHeader: null,
+        groupHeader: null,
+        compoundHeader:
+          compound && !continues
+            ? { number: n, prompt: compound.prompt }
+            : null,
+      };
+    });
   }
 
   const hasPart2 = questions.some((q) => itExamPart(q.type) === "II");
   let part1 = 0;
   let required2 = 0;
-  const electiveCount: Record<string, number> = { elective_1: 0, elective_2: 0 };
+  const electiveCount: Record<string, number> = {
+    elective_1: 0,
+    elective_2: 0,
+  };
   const seen = new Set<string>();
 
   return questions.map((question) => {
     const partKey = itExamPart(question.type);
     const isPart2 = partKey === "II";
     const partHeader =
-      !seen.has(partKey) && (hasPart2 || isPart2)
-        ? `PHẦN ${partKey}`
-        : null;
+      !seen.has(partKey) && (hasPart2 || isPart2) ? `PHẦN ${partKey}` : null;
     seen.add(partKey);
 
     if (!isPart2) {
@@ -170,10 +193,15 @@ function examRank(q: OrderableQuestion): number {
  * trong từng nhóm — khớp `orderExamLinks` phía API để màn soạn đề hiện đúng
  * thứ tự học sinh thấy.
  */
-export function orderExamQuestions<Q extends OrderableQuestion>(questions: Q[]): Q[] {
+export function orderExamQuestions<Q extends OrderableQuestion>(
+  questions: Q[],
+): Q[] {
   return questions
     .map((question, index) => ({ question, index }))
-    .sort((a, b) => examRank(a.question) - examRank(b.question) || a.index - b.index)
+    .sort(
+      (a, b) =>
+        examRank(a.question) - examRank(b.question) || a.index - b.index,
+    )
     .map(({ question }) => question);
 }
 
@@ -189,7 +217,9 @@ export interface ItExamBreakdown {
   maxPoints: number;
 }
 
-export function itExamBreakdown(questions: OrderableQuestion[]): ItExamBreakdown {
+export function itExamBreakdown(
+  questions: OrderableQuestion[],
+): ItExamBreakdown {
   const count = { part1: 0, required2: 0, elective1: 0, elective2: 0 };
   for (const q of questions) {
     if (itExamPart(q.type) === "I") count.part1 += 1;
@@ -226,6 +256,8 @@ export function materialHeaders<Q>(
     | { id: string; content: string; audio?: AttemptAudioView | null }
     | null
     | undefined,
+  /** Số hiển thị của câu thứ i (mặc định i + 1; câu lớn làm số lệch chỉ số). */
+  numberOf: (i: number) => number = (i) => i + 1,
 ): (MaterialHeader | null)[] {
   return questions.map((q, i) => {
     const material = materialOf(q);
@@ -241,8 +273,8 @@ export function materialHeaders<Q>(
     return {
       content: material.content,
       ...(material.audio !== undefined && { audio: material.audio }),
-      firstNumber: i + 1,
-      lastNumber: last + 1,
+      firstNumber: numberOf(i),
+      lastNumber: numberOf(last),
     };
   });
 }
@@ -266,11 +298,51 @@ export function materialSegments(
   let i = 0;
   while (i < headers.length) {
     const header = headers[i];
-    const end = header ? header.lastNumber - 1 : i;
+    // Mỗi câu của bộ mang một số riêng → độ dài khối = last - first + 1 (số
+    // hiển thị có thể lệch chỉ số khi trước đó có câu lớn).
+    const end = header ? i + header.lastNumber - header.firstNumber : i;
     const indices: number[] = [];
     for (let k = i; k <= end; k += 1) indices.push(k);
     segments.push({ header, indices });
     i = end + 1;
   }
   return segments;
+}
+
+export interface ExamSegment extends MaterialSegment {
+  /** Yêu cầu câu lớn bọc cả đoạn (các ý liền nhau); null = không phải câu lớn. */
+  compound: { number: number; prompt: string } | null;
+}
+
+/**
+ * Gộp các đoạn câu lẻ liền nhau cùng một câu lớn thành một đoạn, để UI bọc yêu
+ * cầu + mọi ý trong một khối (CONTEXT.md — Câu lớn).
+ */
+export function compoundSegments<Q>(
+  segments: MaterialSegment[],
+  questions: Q[],
+  compoundOf: (q: Q) => { id: string; prompt: string } | null | undefined,
+  numberOf: (i: number) => number,
+): ExamSegment[] {
+  const out: ExamSegment[] = [];
+  let openId: string | null = null;
+  for (const seg of segments) {
+    const compound = seg.header
+      ? null
+      : (compoundOf(questions[seg.indices[0]]) ?? null);
+    const last = out[out.length - 1];
+    if (compound && last && openId === compound.id) {
+      last.indices.push(...seg.indices);
+      continue;
+    }
+    openId = compound?.id ?? null;
+    out.push({
+      header: seg.header,
+      indices: [...seg.indices],
+      compound: compound
+        ? { number: numberOf(seg.indices[0]), prompt: compound.prompt }
+        : null,
+    });
+  }
+  return out;
 }

@@ -11,6 +11,10 @@ import {
 import type { JwtPayload } from '../auth/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  assertCanManageStudentAccount,
+  type StudentAccountScopeActor,
+} from '../common/student-account-scope';
+import {
   createSignedStorageUrl,
   removeStorageObjects,
   uploadStorageObject,
@@ -317,6 +321,18 @@ export class AchievementService {
       orderBy: STAFF_ACHIEVEMENT_ORDER_BY,
     });
     return this.toStaffDtoList(rows);
+  }
+
+  /**
+   * Phạm vi sửa thành tích học sinh trên route admin: Admin / Trưởng phòng Sale &
+   * CSKH được mọi học sinh; CSKH chỉ học sinh mình đang chăm sóc (ngoài phạm vi
+   * → 404). Guard route đã chặn role khác trước khi tới đây.
+   */
+  async assertCanEditStudentAchievements(
+    studentId: string,
+    actor: StudentAccountScopeActor,
+  ) {
+    await assertCanManageStudentAccount(this.prisma, actor, studentId);
   }
 
   async listStudentAchievements(studentId: string) {

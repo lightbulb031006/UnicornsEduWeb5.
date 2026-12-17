@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import type { StudentGalleryItemDto } from "@/dtos/student-gallery.dto";
 import * as galleryApi from "@/lib/apis/student-gallery.api";
 import ImageLightbox from "@/components/ui/ImageLightbox";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { downloadAvatar, suggestAvatarFilename } from "@/lib/avatar";
 
 type Props = {
@@ -187,6 +188,7 @@ export default function StudentGalleryEditor({
   const headingId = useId();
   const addFileId = useId();
   const queryClient = useQueryClient();
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const queryKey = galleryApi.studentGalleryQueryKey(studentId);
   const [isEditing, setIsEditing] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
@@ -381,10 +383,13 @@ export default function StudentGalleryEditor({
                 item={item}
                 editable={canMutate}
                 busy={busy}
-                onDelete={(id) => {
-                  if (window.confirm("Xoá ảnh feedback này?")) {
-                    deleteMutation.mutate(id);
-                  }
+                onDelete={async (id) => {
+                  const ok = await confirm({
+                    title: "Xoá ảnh feedback này?",
+                    confirmLabel: "Xoá",
+                    variant: "destructive",
+                  });
+                  if (ok) deleteMutation.mutate(id);
                 }}
                 onReplace={(id, file) => replaceMutation.mutate({ id, file })}
                 onPreviewImage={(src) => setPreview(src)}
@@ -422,6 +427,7 @@ export default function StudentGalleryEditor({
           />
         </label>
       ) : null}
+      {confirmDialog}
     </section>
   );
 }

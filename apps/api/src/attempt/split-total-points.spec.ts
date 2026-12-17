@@ -1,5 +1,6 @@
 import {
   ATTEMPT_TOTAL_POINTS,
+  customLessonPoints,
   splitTotalPoints,
   splitTotalPointsByWeight,
 } from './split-total-points';
@@ -60,5 +61,21 @@ describe('splitTotalPointsByWeight', () => {
 
   it('rỗng → mảng rỗng', () => {
     expect(splitTotalPointsByWeight(100, [])).toEqual([]);
+  });
+});
+
+describe('customLessonPoints', () => {
+  it('Σ score = tổng → giữ nguyên điểm từng câu', () => {
+    expect(customLessonPoints(1000, [250, 150, 600])).toEqual([250, 150, 600]);
+  });
+
+  it('lệch tổng (thêm câu sau khi đặt điểm) → co giãn, tổng vẫn đúng', () => {
+    const parts = customLessonPoints(1000, [300, 300, null]);
+    expect(parts).toEqual([500, 500, 0]);
+    expect(parts.reduce((a, b) => a + b, 0)).toBe(1000);
+  });
+
+  it('mọi score trống → chia đều', () => {
+    expect(customLessonPoints(1000, [null, 0, null])).toEqual([334, 333, 333]);
   });
 });

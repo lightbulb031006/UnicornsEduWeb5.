@@ -262,6 +262,7 @@ export function buildTrainingHeadManagement(
       canLockAccount: hasAccount && canTrainingHeadLockAccount(target),
       canManageMeetLink: isSubordinate,
       canViewBonuses: isSubordinate,
+      canManageBonuses: isSubordinate,
       canEditAccountHandle:
         hasAccount && canTrainingHeadChangeAccountHandle(target),
     },
@@ -609,7 +610,7 @@ export class TrainingTutorService {
     if (userId) this.authIdentityCacheService.invalidateUser(userId);
   }
 
-  /** Thưởng của cấp dưới, có số tiền — chỉ đọc (thưởng không phải thu nhập cá nhân). */
+  /** Thưởng của cấp dưới, có số tiền (thưởng không phải thu nhập cá nhân). */
   async listBonuses(
     viewer: TrainingTutorViewer,
     staffId: string,
@@ -641,6 +642,20 @@ export class TrainingTutorService {
       ...row,
       date: row.date.toISOString().slice(0, 10),
     }));
+  }
+
+  /** Trưởng ban thêm/sửa/xoá thưởng/phạt: chỉ cấp dưới. Trả staff id của target. */
+  async assertCanManageBonuses(
+    viewer: TrainingTutorViewer,
+    staffId: string,
+  ): Promise<string> {
+    const headStaffId = await this.resolveHead(viewer);
+    const target = await this.findTarget(staffId);
+    assertTrainingHeadSubordinate(
+      toPolicyTarget(headStaffId, target),
+      'chỉnh thưởng',
+    );
+    return target.id;
   }
 
   /** Hồ sơ chuyên môn: họ tên, trường đại học, trường THPT. */

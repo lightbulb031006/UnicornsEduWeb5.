@@ -1,5 +1,6 @@
 "use client";
 
+import { ClassSurveyDeadlineExtensionsSection } from "@/components/survey/ClassSurveyDeadlineExtensionsSection";
 import {
   ArrowPathIcon,
   PencilSquareIcon,
@@ -35,7 +36,6 @@ import {
   EditClassTeachersPopup,
   MakeupScheduleCard,
   MissedTeachingAlertsCard,
-  PastMakeupEventsPopup,
   ScheduleTimeCard,
   SessionHistoryTableSkeleton,
   TutorCard,
@@ -47,6 +47,7 @@ import StudentClassTuitionPopup from "@/components/admin/student/StudentClassTui
 import QueryRefreshStrip from "@/components/ui/query-refresh-strip";
 import MonthNav from "@/components/admin/MonthNav";
 import ClassModulesTab from "@/components/admin/class/ClassModulesTab";
+import ClassUniojLinkCard from "@/components/admin/class/ClassUniojLinkCard";
 import ClassTabList from "@/components/class-timeline/ClassTabList";
 import {
   ClassDetailHero,
@@ -196,7 +197,6 @@ export default function AdminClassDetailPage() {
   const [addSessionPopupOpen, setAddSessionPopupOpen] = useState(false);
   const [addSurveyPopupOpen, setAddSurveyPopupOpen] = useState(false);
   const [activeTab, selectTab] = useClassDetailTab();
-  const [pastMakeupPopupOpen, setPastMakeupPopupOpen] = useState(false);
   const [stopTeachingPendingTeacherId, setStopTeachingPendingTeacherId] = useState<string | null>(null);
   const [stopTeachingTarget, setStopTeachingTarget] = useState<{
     teacherId: string;
@@ -333,7 +333,12 @@ export default function AdminClassDetailPage() {
       access: adminAccess,
       viewerIsTrainingHead: isTrainingHead,
     });
-  const canManageMakeupSchedule = isAdmin;
+  /**
+   * Lịch lớp (lịch cố định, lịch bù, đồng bộ Google) và Kết thúc / Mở lại lớp:
+   * Admin + Trưởng ban Đào tạo + Trưởng phòng Sale & CSKH, mọi lớp.
+   */
+  const canManageClassLifecycle = isAdmin || isSaleCsHead || isTrainingHead;
+  const canManageMakeupSchedule = canManageClassLifecycle;
   // #275: `PUT /sessions/:id` + `payment-status/bulk` chỉ Admin + Kế toán chi.
   const canEditSessionPaymentStatus = isAdmin || adminAccess.isAccountantExpense;
   const canEditSessions = isAdmin;
@@ -354,7 +359,9 @@ export default function AdminClassDetailPage() {
       session.teacherId !== viewerStaffId,
     [isAdmin, adminAccess.isAccountantExpense, viewerStaffId],
   );
-  const canManageClassStatus = isAdmin;
+  const canManageClassStatus = canManageClassLifecycle;
+  // `POST /class/:id/teachers/:teacherId/stop-teaching` vẫn chỉ Admin.
+  const canStopClassTeacher = isAdmin;
 
   const [selectedYear, selectedMonthValue] = selectedMonth.split("-");
   const classDetailQueryKey = useMemo(() => classKeys.detail(id), [id]);
@@ -992,7 +999,7 @@ export default function AdminClassDetailPage() {
           classDetail={classDetail}
         />
       )}
-      {isAdmin ? (
+      {canManageClassLifecycle ? (
         <EditClassSchedulePopup
           open={schedulePopupOpen}
           onClose={() => setSchedulePopupOpen(false)}
@@ -1077,7 +1084,7 @@ export default function AdminClassDetailPage() {
             showTeacherCompensation={showTeacherCompensation}
             className="flex-1"
             getTeacherHref={resolveTeacherHref}
-            canStopTeaching={canManageClassStatus && classDetail.status === "running"}
+            canStopTeaching={canStopClassTeacher && classDetail.status === "running"}
             onStopTeaching={handleStopTeaching}
             stopTeachingPendingTeacherId={stopTeachingPendingTeacherId}
             action={
@@ -1097,7 +1104,7 @@ export default function AdminClassDetailPage() {
             title="Khung giờ học"
             action={
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                {isAdmin ? (
+                {canManageClassLifecycle ? (
                   <button
                     type="button"
                     onClick={() => resyncScheduleMutation.mutate()}
@@ -1114,7 +1121,7 @@ export default function AdminClassDetailPage() {
                     Đồng bộ Google
                   </button>
                 ) : null}
-                {isAdmin ? (
+                {canManageClassLifecycle ? (
                   <button
                     type="button"
                     onClick={() => setSchedulePopupOpen(true)}
@@ -1499,6 +1506,8 @@ export default function AdminClassDetailPage() {
           </div>
         </ClassRosterCard>
 
+        <ClassUniojLinkCard classDetail={classDetail} canEdit={canEditClassInfo} />
+
         <MakeupScheduleCard
           classId={id}
           teachers={popupTeachers}
@@ -1508,8 +1517,8 @@ export default function AdminClassDetailPage() {
           canEdit={canManageMakeupSchedule}
           canViewEventDetails={usesStaffOpsClassOperations}
           canDelete={canManageMakeupSchedule}
-          canResync={isAdmin}
-          onOpenPastEvents={() => setPastMakeupPopupOpen(true)}
+          canResync={canManageMakeupSchedule}
+          showPastEvents
           disabledCreateMessage={makeupScheduleDisabledMessage}
           month={selectedMonth}
           missedTeachingAlerts={missedTeachingAlerts}
@@ -1522,14 +1531,6 @@ export default function AdminClassDetailPage() {
           saveExplanationFn={sessionApi.createMissedTeachingExplanation}
           updateExplanationFn={sessionApi.updateMissedTeachingExplanation}
           onChanged={handleMakeupScheduleChanged}
-        />
-
-        <PastMakeupEventsPopup
-          open={pastMakeupPopupOpen}
-          onClose={() => setPastMakeupPopupOpen(false)}
-          classId={id}
-          queryKeyPrefix={classDetailQueryKey}
-          listFn={classApi.getClassMakeupEvents}
         />
 
         {canViewClassSurveysAndAlerts ? (
@@ -1622,6 +1623,12 @@ export default function AdminClassDetailPage() {
                     }
                     label="Đang tải lại dữ liệu…"
                     className="mb-3"
+                  />
+                  <ClassSurveyDeadlineExtensionsSection
+                    classId={classDetail.id}
+                    className={classDetail.name}
+                    openSurveys={availableSurveys}
+                    canRequest={false}
                   />
                   <ClassSurveyPanel
                     className={classDetail.name}

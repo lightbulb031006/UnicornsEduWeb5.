@@ -4,8 +4,13 @@ import StudentAttemptQuestion from "@/components/student/StudentAttemptQuestion"
 import type { AttemptQuestionDto } from "@/dtos/attempt.dto";
 import { QuestionTypeDto, countBlanks } from "@/dtos/question.dto";
 import { openAudio } from "@/lib/attempt-audio";
-import { resizeBlankKey } from "@/lib/fill-blank";
+import {
+  resizeBlankChoices,
+  resizeBlankExplanations,
+  resizeBlankKey,
+} from "@/lib/fill-blank";
 import { assertNever } from "@/lib/assert-never";
+import { CONTENT_LIMITS } from "@/dtos/content-limits";
 import type { QuestionFormValue } from "@/components/admin/question/QuestionFormFields";
 import SharedMaterialPanel from "@/components/student/SharedMaterialPanel";
 
@@ -28,6 +33,8 @@ type AnswerFields = Pick<
   | "tfLabelStyle"
   | "blankCount"
   | "blankAnswerKey"
+  | "blankChoices"
+  | "blankExplanations"
   | "orderingKey"
   | "correctIndex"
 >;
@@ -38,6 +45,8 @@ const NO_ANSWER_FIELDS: AnswerFields = {
   tfLabelStyle: null,
   blankCount: null,
   blankAnswerKey: null,
+  blankChoices: null,
+  blankExplanations: null,
   orderingKey: null,
   correctIndex: null,
 };
@@ -56,8 +65,29 @@ function previewAnswerFields(value: QuestionFormValue): Partial<AnswerFields> {
       };
     case QuestionTypeDto.fill_blank: {
       const blankCount = countBlanks(value.content);
+      const blankExplanations = resizeBlankExplanations(
+        value.blankExplanations,
+        blankCount,
+      );
+      if (value.blankMode === "choice") {
+        // Xem trước như học sinh: phương án không trống, phương án đúng là đáp án.
+        const slots = resizeBlankChoices(value.blankChoices, blankCount);
+        return {
+          blankCount,
+          blankExplanations,
+          blankChoices: slots.map((s) =>
+            s.options.map((o) => o.trim()).filter(Boolean),
+          ),
+          blankAnswerKey: slots.map((s) => {
+            const correct =
+              s.correct === null ? "" : (s.options[s.correct] ?? "").trim();
+            return correct ? [correct] : [];
+          }),
+        };
+      }
       return {
         blankCount,
+        blankExplanations,
         blankAnswerKey: resizeBlankKey(value.blankAnswerKey, blankCount).map(
           (answers) => answers.map((a) => a.trim()).filter(Boolean),
         ),
@@ -70,6 +100,17 @@ function previewAnswerFields(value: QuestionFormValue): Partial<AnswerFields> {
     default:
       return assertNever(value.type, "question type");
   }
+}
+
+/** Chuỗi ô "Giới hạn ký tự" → số hợp lệ 1–max, ngược lại null (không giới hạn). */
+function previewEssayMaxChars(raw: string): number | null {
+  const n = Number(raw.trim());
+  return raw.trim() !== "" &&
+    Number.isInteger(n) &&
+    n >= 1 &&
+    n <= CONTENT_LIMITS.essayMaxChars
+    ? n
+    : null;
 }
 
 /**
@@ -97,6 +138,7 @@ export default function QuestionPreview({
     );
   }
 
+  const answerFields = previewAnswerFields(value);
   const question: AttemptQuestionDto = {
     questionId: "preview",
     order: 0,
@@ -105,17 +147,26 @@ export default function QuestionPreview({
     slot: "required",
     content: value.content,
     ...NO_ANSWER_FIELDS,
-    ...previewAnswerFields(value),
+    ...answerFields,
     choiceIndex: null,
     essayAnswer: null,
     tfChoices: null,
-    blankAnswers: null,
+    // Ô trống: xem trước như bài làm đúng (đáp án đầu tiên) — để trống thì mọi
+    // ô báo đỏ "bạn bỏ trống", trông như câu bị sai.
+    blankAnswers:
+      answerFields.blankAnswerKey?.map((accepted) => accepted[0] ?? "") ??
+      null,
     orderAnswer: null,
     markedForReview: false,
     audio: openAudio(value.audio?.url),
     isCorrect: null,
     explanation: optionalHtml(value.explanation),
     answerGuide: optionalHtml(value.answerGuide),
+    // Giới hạn đang nhập (hợp lệ) → xem trước có bộ đếm n/N như học sinh thấy.
+    essayMaxChars:
+      value.type === QuestionTypeDto.essay
+        ? previewEssayMaxChars(value.essayMaxChars)
+        : null,
   };
 
   return (

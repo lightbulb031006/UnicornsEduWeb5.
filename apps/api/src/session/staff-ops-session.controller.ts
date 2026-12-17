@@ -36,10 +36,7 @@ import {
   UpdateStaffOpsSessionDto,
 } from 'src/dtos/session.dto';
 import { SessionService } from './session.service';
-import {
-  pickAttendanceReviewInput,
-  pickSessionReviewInput,
-} from './session-validation.service';
+import { toStaffSessionCreateInput } from './staff-ops-session.mapper';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 
 @Controller('staff-ops')
@@ -109,6 +106,45 @@ export class StaffOpsSessionController {
       classId,
       date,
       startTime,
+    );
+  }
+
+  @Get('classes/:classId/sessions/schedule-match')
+  @ApiOperation({
+    summary:
+      'Ngày/giờ buổi dự định tạo có khớp lịch cố định hoặc lịch bù không',
+    description:
+      'Cùng luật với lúc tạo buổi (lịch cố định của lớp hoặc buổi bù của gia sư, giờ lệch ≤ 3 tiếng). `matchesSchedule=false` → FE hỏi «có phải buổi bù» và cho tạo buổi bù từ cảnh báo chưa dạy qua `POST /staff-ops/classes/:id/makeup-sessions`.',
+  })
+  @ApiParam({ name: 'classId', description: 'Class id' })
+  @ApiQuery({ name: 'date', required: true, description: 'YYYY-MM-DD' })
+  @ApiQuery({ name: 'startTime', required: false, description: 'HH:mm' })
+  @ApiQuery({
+    name: 'teacherId',
+    required: false,
+    description: 'Gia sư dạy buổi (Admin / Quản lý lớp); gia sư bỏ trống.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: '{ teacherId: string, matchesSchedule: boolean }',
+  })
+  @ApiResponse({ status: 400, description: 'date không hợp lệ.' })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền làm việc trên lớp / gia sư chọn gia sư khác.',
+  })
+  async checkSessionScheduleMatch(
+    @CurrentUser() user: JwtPayload,
+    @Param('classId', new ParseClassIdPipe()) classId: string,
+    @Query('date') date: string,
+    @Query('startTime') startTime?: string,
+    @Query('teacherId') teacherId?: string,
+  ) {
+    return this.sessionService.checkSessionScheduleMatchForStaff(
+      user.id,
+      user.roleType,
+      classId,
+      { date, startTime, teacherId },
     );
   }
 
@@ -237,24 +273,7 @@ export class StaffOpsSessionController {
       user.id,
       user.roleType,
       classId,
-      {
-        teacherId: dto.teacherId,
-        date: dto.date,
-        startTime: dto.startTime,
-        endTime: dto.endTime,
-        notes: dto.notes,
-        lessonContent: dto.lessonContent,
-        homework: dto.homework,
-        tutorial: dto.tutorial,
-        ...pickSessionReviewInput(dto),
-        coefficient: dto.coefficient,
-        attendance: dto.attendance?.map((a) => ({
-          studentId: a.studentId,
-          status: a.status,
-          notes: a.notes,
-          ...pickAttendanceReviewInput(a),
-        })),
-      },
+      toStaffSessionCreateInput(dto),
       {
         userId: user.id,
         userEmail: user.email,

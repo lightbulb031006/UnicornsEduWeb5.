@@ -10,6 +10,14 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Switch } from "@/components/ui/switch";
 import type { Course } from "@/dtos/class.dto";
+import {
+  MOODLE_COURSE_URL_EXAMPLE,
+  MOODLE_COURSE_URL_PATTERN,
+  MOODLE_COURSE_URLS_MAX,
+} from "@/dtos/moodle-student-sync.dto";
+import { useAppConfig } from "@/lib/hooks/useAppConfig";
+import { useMoodleStudentSyncStatus } from "@/lib/hooks/useMoodleStudentSyncStatus";
+import { parseMoodleCourseUrls, sameMoodleCourseUrls } from "@/lib/moodle-course-urls";
 
 export type CourseFormValues = {
   name: string;
@@ -18,6 +26,15 @@ export type CourseFormValues = {
   defaultDurationDays: number | null;
   /** Khoá bán một lần. Chỉ gửi lên khi người dùng được đổi chế độ bán. */
   isOneTime: boolean;
+  /** Ghi hình buổi học: gửi link recording sang worker lưu Video bảo vệ. */
+  recordSessions: boolean;
+  /** Instance IT: khoá có liên kết UNIOJ không (tắt cho THPTQG). */
+  uniojLinked: boolean;
+  /**
+   * Instance IT: Liên kết Moodle của khoá (danh sách đầy đủ). `undefined` = ô không hiện
+   * (không phải Admin / công tắc Moodle tắt / đang tạo khoá) → không gửi.
+   */
+  moodleCourseUrls?: string[];
 };
 
 type Props = {
@@ -27,6 +44,10 @@ type Props = {
   onSubmit: (values: CourseFormValues) => Promise<void>;
   /** Admin/trợ lí mới được bật/tắt "Bán một lần". */
   canChangeSaleMode?: boolean;
+  /** Admin/trợ lí mới được bật/tắt "Liên kết OJ" (instance IT). */
+  canChangeUniojLink?: boolean;
+  /** Chỉ Admin sửa "Liên kết Moodle" (instance IT, khi sửa khoá). */
+  canChangeMoodleLink?: boolean;
 };
 
 export default function CourseFormPopup({
@@ -35,12 +56,22 @@ export default function CourseFormPopup({
   onClose,
   onSubmit,
   canChangeSaleMode = false,
+  canChangeUniojLink = false,
+  canChangeMoodleLink = false,
 }: Props) {
+  const { data: appConfig } = useAppConfig();
+  const showUniojLink = appConfig?.profile === "it";
   const isEdit = Boolean(course);
+  // Liên kết Moodle chỉ sửa trên khoá đã có (PATCH), chỉ Admin, chỉ khi công tắc Moodle bật.
+  const moodleSyncStatus = useMoodleStudentSyncStatus(open && isEdit && canChangeMoodleLink);
+  const showMoodleLink = isEdit && canChangeMoodleLink && moodleSyncStatus.enabled;
+  const [moodleUrlsInput, setMoodleUrlsInput] = useState("");
   const [name, setName] = useState("");
   const [sortOrderInput, setSortOrderInput] = useState("0");
   const [durationInput, setDurationInput] = useState("");
   const [isOneTime, setIsOneTime] = useState(false);
+  const [recordSessions, setRecordSessions] = useState(false);
+  const [uniojLinked, setUniojLinked] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -51,6 +82,9 @@ export default function CourseFormPopup({
       course?.defaultDurationDays != null ? String(course.defaultDurationDays) : "",
     );
     setIsOneTime(course?.isOneTime ?? false);
+    setRecordSessions(course?.recordSessions ?? false);
+    setUniojLinked(course?.uniojLinked ?? true);
+    setMoodleUrlsInput((course?.moodleCourseUrls ?? []).join("\n"));
   }, [open, course]);
 
   if (!open) return null;
@@ -78,6 +112,22 @@ export default function CourseFormPopup({
       }
     }
 
+    let moodleCourseUrls: string[] | undefined;
+    if (showMoodleLink) {
+      moodleCourseUrls = parseMoodleCourseUrls(moodleUrlsInput);
+      if (moodleCourseUrls.length > MOODLE_COURSE_URLS_MAX) {
+        toast.error(`Liên kết Moodle tối đa ${MOODLE_COURSE_URLS_MAX} link.`);
+        return;
+      }
+      const invalid = moodleCourseUrls.find((url) => !MOODLE_COURSE_URL_PATTERN.test(url));
+      if (invalid) {
+        toast.error(`Link Moodle không đúng dạng: ${invalid}`, {
+          description: `Dạng đúng: ${MOODLE_COURSE_URL_EXAMPLE}`,
+        });
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       await onSubmit({
@@ -85,6 +135,9 @@ export default function CourseFormPopup({
         sortOrder: Math.trunc(sortOrder),
         defaultDurationDays,
         isOneTime,
+        recordSessions,
+        uniojLinked,
+        ...(moodleCourseUrls ? { moodleCourseUrls } : {}),
       });
     } finally {
       setSubmitting(false);
@@ -177,6 +230,97 @@ export default function CourseFormPopup({
               </Alert>
             ) : null}
           </div>
+
+          <div className="space-y-2 rounded-md border border-border-default p-3">
+            <label className="flex items-start justify-between gap-3 text-sm text-text-secondary">
+              <span className="min-w-0">
+                <span className="block font-medium text-text-primary">Ghi hình buổi học</span>
+                <span className="block text-xs text-text-muted">
+                  Bật: link YouTube recording của buổi được lưu vào kho Video bảo vệ và học sinh xem trong lớp.
+                  Tắt: link vẫn lưu ở buổi cho gia sư / gửi Zalo, nhưng không lưu vào kho và học sinh không thấy recording.
+                </span>
+              </span>
+              <Switch
+                checked={recordSessions}
+                onCheckedChange={setRecordSessions}
+                aria-label="Ghi hình buổi học"
+              />
+            </label>
+            {isEdit && recordSessions && !(course?.recordSessions ?? false) ? (
+              <Alert variant="warning">
+                <AlertDescription>
+                  Chỉ buổi lưu link sau khi bật mới được gửi vào kho. Buổi cũ đã có link cần lưu lại để đồng bộ.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+
+          {showUniojLink ? (
+            <div className="space-y-2 rounded-md border border-border-default p-3">
+              <label className="flex items-start justify-between gap-3 text-sm text-text-secondary">
+                <span className="min-w-0">
+                  <span className="block font-medium text-text-primary">Liên kết OJ</span>
+                  <span className="block text-xs text-text-muted">
+                    Bật: học sinh các lớp của khoá được quyền trên OJ theo Liên kết OJ của từng lớp.
+                    Tắt (vd THPTQG): không gán role unistudent, không thêm vào lớp OJ nào.
+                  </span>
+                </span>
+                <Switch
+                  checked={uniojLinked}
+                  onCheckedChange={setUniojLinked}
+                  disabled={!canChangeUniojLink}
+                  aria-label="Liên kết OJ"
+                />
+              </label>
+              {!canChangeUniojLink ? (
+                <p className="text-xs text-text-muted">Chỉ admin được đổi cài đặt này.</p>
+              ) : isEdit && uniojLinked !== (course?.uniojLinked ?? true) ? (
+                <Alert variant="warning">
+                  <AlertDescription>
+                    {uniojLinked
+                      ? "Học sinh đang học các lớp của khoá được đồng bộ lại quyền OJ theo Liên kết OJ của từng lớp."
+                      : "Học sinh đang học các lớp của khoá mất quyền OJ đến từ khoá này (gỡ role unistudent / rời lớp OJ), trừ khi còn học lớp khác có liên kết."}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
+          ) : null}
+
+          {showMoodleLink ? (
+            <div className="space-y-2 rounded-md border border-border-default p-3">
+              <label className="flex flex-col gap-1 text-sm text-text-secondary">
+                <span className="font-medium text-text-primary">Liên kết Moodle</span>
+                <span className="text-xs text-text-muted">
+                  Link khoá Moodle THPTQG học sinh đang học các lớp của khoá được vào, mỗi dòng một
+                  link (tối đa {MOODLE_COURSE_URLS_MAX}). Để trống = không cấp khoá Moodle nào.
+                </span>
+                <textarea
+                  name="moodle_course_urls"
+                  rows={3}
+                  value={moodleUrlsInput}
+                  onChange={(e) => setMoodleUrlsInput(e.target.value)}
+                  placeholder={MOODLE_COURSE_URL_EXAMPLE}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  className="min-h-24 w-full rounded-md border border-border-default bg-bg-surface px-3 py-2 font-mono text-xs text-text-primary placeholder:text-text-muted focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus sm:text-sm"
+                />
+                <span className="text-xs text-text-muted">
+                  Dạng: <span className="break-all font-mono">{MOODLE_COURSE_URL_EXAMPLE}</span>
+                </span>
+              </label>
+              {!sameMoodleCourseUrls(
+                parseMoodleCourseUrls(moodleUrlsInput),
+                course?.moodleCourseUrls ?? [],
+              ) ? (
+                <Alert variant="warning">
+                  <AlertDescription>
+                    Lưu xong, quyền Moodle của mọi học sinh đang học các lớp của khoá được đồng bộ
+                    lại: khoá Moodle bị bỏ khỏi danh sách sẽ bị treo ghi danh.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
+          ) : null}
 
           <label className="flex flex-col gap-1 text-sm text-text-secondary">
             <span>Thứ tự hiển thị</span>

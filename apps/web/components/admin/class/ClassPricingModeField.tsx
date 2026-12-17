@@ -3,6 +3,7 @@
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Switch } from "@/components/ui/switch";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { ClassPricingMode } from "@/dtos/class.dto";
 import {
   CLASS_PRICING_MODE_CHANGE_CONFIRM,
@@ -29,6 +30,7 @@ export default function ClassPricingModeField({
   requireConfirm = false,
   previewLines = [],
 }: Props) {
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const checked = value === "per_block";
 
   if (value === "one_time") {
@@ -42,15 +44,20 @@ export default function ClassPricingModeField({
     );
   }
 
-  const handleCheckedChange = (nextChecked: boolean) => {
+  const handleCheckedChange = async (nextChecked: boolean) => {
     const next: ClassPricingMode = nextChecked ? "per_block" : "per_session";
-    const result = requestClassPricingModeChange({
+    const result = await requestClassPricingModeChange({
       current: value,
       next,
       standardBlockCount,
       missingReason,
       requireConfirm,
-      confirm: () => window.confirm(CLASS_PRICING_MODE_CHANGE_CONFIRM),
+      confirm: () =>
+        confirm({
+          title: "Đổi chế độ tính tiền?",
+          description: CLASS_PRICING_MODE_CHANGE_CONFIRM,
+          confirmLabel: "Đổi chế độ",
+        }),
     });
     if (!result.ok) {
       if (next === "per_block" && (standardBlockCount == null || standardBlockCount <= 0)) {
@@ -63,6 +70,7 @@ export default function ClassPricingModeField({
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border-default bg-bg-surface p-3">
+      {confirmDialog}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <p className="text-sm font-medium text-text-primary">Chế độ tính tiền</p>

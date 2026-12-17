@@ -24,21 +24,27 @@ export default function StudentAttemptQuestion({
   question,
   index,
   number,
+  label,
   scoring = "equal_100",
   disabled,
   reveal,
   hidePoints = false,
+  nested = false,
   onChange,
 }: {
   question: AttemptQuestionDto;
   index: number;
   /** Số hiển thị "Câu n" (đề IT đánh số lại ở Phần II). Mặc định index + 1. */
   number?: number;
+  /** Nhãn hiển thị thay cho số: "3.1" với ý của câu lớn. */
+  label?: string;
   scoring?: AttemptScoringDto;
   disabled: boolean;
   reveal: boolean;
   /** Xem trước khi soạn: điểm chỉ chốt lúc giao đề (100/N). */
   hidePoints?: boolean;
+  /** Ý nằm trong khối câu lớn: thẻ gọn hơn, không tách rời khỏi khối. */
+  nested?: boolean;
   onChange: (val: {
     choiceIndex?: number | null;
     essayAnswer?: string | null;
@@ -66,7 +72,9 @@ export default function StudentAttemptQuestion({
     <div
       id={`attempt-q-${question.questionId}`}
       className={cn(
-        "scroll-mt-28 rounded-2xl border p-4 sm:p-5",
+        nested
+          ? "scroll-mt-28 rounded-xl border p-3 sm:p-4"
+          : "scroll-mt-28 rounded-2xl border p-4 sm:p-5",
         graded &&
           question.isCorrect === true &&
           "border-success/30 bg-success/5",
@@ -76,7 +84,9 @@ export default function StudentAttemptQuestion({
     >
       <div className="mb-3 flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1 text-sm font-medium text-text-primary">
-          <span className="mr-1 text-primary">Câu {number ?? index + 1}.</span>
+          <span className="mr-1 text-primary">
+            Câu {label ?? number ?? index + 1}.
+          </span>
           <MathContent
             content={
               question.type === "fill_blank"
@@ -267,8 +277,10 @@ function AnswerArea({
         <FillBlankInputs
           name={`q-${question.questionId}`}
           count={question.blankCount ?? 0}
+          choices={question.blankChoices}
           answers={question.blankAnswers}
           answerKey={reveal ? question.blankAnswerKey : undefined}
+          explanations={reveal ? question.blankExplanations : undefined}
           disabled={disabled}
           reveal={reveal}
           onChange={(blankAnswers) => onChange({ blankAnswers })}
@@ -290,6 +302,7 @@ function AnswerArea({
         <EssayAnswerInput
           value={question.essayAnswer}
           size={question.essayInputSize}
+          maxChars={question.essayMaxChars}
           disabled={disabled}
           className="rounded-xl"
           onChange={(essayAnswer) => onChange({ essayAnswer })}

@@ -4,6 +4,7 @@
 
 | Tài liệu | Nội dung |
 |----------|----------|
+| [upstream-sync-math-2026-12-17.md](upstream-sync-math-2026-12-17.md) | Đồng bộ 37 commit Tin, 12 migration mới và kiểm tra local |
 | [upstream-sync-math-2026-11-17.md](upstream-sync-math-2026-11-17.md) | Đồng bộ Tin mới nhất vào Toán, backup, 8 migration mới và trạng thái kiểm thử |
 | [upstream-sync-math-2026-11-05.md](upstream-sync-math-2026-11-05.md) | Lần đồng bộ trước, hồ sơ môn và các migration dữ liệu cần chặn |
 | [vps-single-instance-runbook.md](vps-single-instance-runbook.md) | Runbook production một instance `math` |
@@ -19,6 +20,7 @@ Nhiều bản UnicornsEduWeb5 trên **cùng một VPS** — mỗi môn học / d
 | [vps-multi-instance-runbook.md](vps-multi-instance-runbook.md) | **Runbook triển khai** — bootstrap IT/ENG/JP, Cloudflare Tunnel, secrets GitHub |
 | [vps-local-supabase.md](vps-local-supabase.md) | **Data stack** — Postgres (3 database) + Supabase Storage self-host trên VPS, sync từ cloud, cutover, backup |
 | [supabase-studio-local.md](supabase-studio-local.md) | **Supabase Studio trên máy dev** — xem/truy vấn DB production qua SSH tunnel Tailscale, không chạy thêm gì trên VPS |
+| [test-env-sunny.md](test-env-sunny.md) | Môi trường test IT của upstream, chỉ tham khảo cho Toán |
 | [`deploy/instances.json`](../../deploy/instances.json) | Registry instance (`it`, `eng`, `jp`, …) |
 | [`.env.production.eng.example`](../../.env.production.eng.example) | Mẫu `.env` cho instance ENG |
 | [`.env.production.jp.example`](../../.env.production.jp.example) | Mẫu `.env` cho instance JP (`/root/UnicornsEduJP`) |

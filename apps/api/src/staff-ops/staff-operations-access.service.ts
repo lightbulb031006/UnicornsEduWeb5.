@@ -88,8 +88,9 @@ export function canWorkOnAllClassSessions(
  */
 export interface StaffClassTeacherManagementScope {
   /**
-   * `staff_info.id` của actor không phải Admin: không được thêm / cho nghỉ /
-   * sửa lương dòng của chính mình (luật #265). `null` với Admin.
+   * `staff_info.id` của actor không phải Admin: không được tự thêm / cho nghỉ
+   * chính mình. `null` với Admin. Lương dòng của chính mình thì sửa được
+   * (đã bỏ khoá #276/#277 — 13/12/2026).
    */
   lockedTeacherId: string | null;
   isAdmin: boolean;
@@ -102,8 +103,8 @@ export interface StaffClassTeacherManagementScope {
 /**
  * Ai được thêm / bớt gia sư và sửa lương gia sư theo lớp (biên bản 12/11/2026
  * mục 5.2 + 7): Admin, Quản lý lớp trên lớp mình (#276), Trưởng ban Đào tạo
- * trên **mọi lớp** (#277). Phần «không sửa lương của chính mình» đi qua
- * `lockedTeacherId` (`class-teacher-pay-policy.ts`).
+ * trên **mọi lớp** (#277). «Không tự thêm / cho nghỉ chính mình» đi qua
+ * `lockedTeacherId` (controller); lương của chính mình không còn bị khoá.
  */
 export function canManageClassTeachersAndPay(
   access: Pick<
@@ -267,8 +268,8 @@ export class StaffOperationsAccessService {
    * Quyền chỉnh gia sư / lương gia sư của lớp từ staff workspace (#276).
    * Admin (user hoặc staff role): toàn quyền (#267: Trợ lí không còn quyền này).
    * Quản lý lớp: chỉ lớp có `training_manager_staff_id` là chính mình.
-   * #277: Trưởng ban Đào tạo: mọi lớp. Cả hai không được đụng dòng / lương của
-   * chính mình (`lockedTeacherId`). Predicate quyền nằm ở
+   * #277: Trưởng ban Đào tạo: mọi lớp. Cả hai không được tự thêm / cho nghỉ
+   * chính mình (`lockedTeacherId`), nhưng sửa được lương của mình. Predicate quyền nằm ở
    * `canManageClassTeachersAndPay`.
    */
   async resolveClassTeacherManagerScope(

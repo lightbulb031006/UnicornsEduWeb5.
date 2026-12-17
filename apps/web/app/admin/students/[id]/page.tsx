@@ -17,6 +17,11 @@ import {
     StudentWalletCard,
     StudentClassTuitionPopup,
     StudentDevicePopup,
+    LinkUniojAccountPopup,
+    LinkMoodleAccountPopup,
+    CreatePartnerAccountDialog,
+    StudentMoodleSyncBadge,
+    type PartnerAccountTarget,
 } from "@/components/admin/student";
 import {
     SetAccountHandleDialog,
@@ -31,7 +36,16 @@ import AchievementListEditor from "@/components/shared/achievement/AchievementLi
 import StudentGalleryEditor from "@/components/shared/student-gallery/StudentGalleryEditor";
 import PreviewableUserAvatar from "@/components/ui/PreviewableUserAvatar";
 import QueryRefreshStrip from "@/components/ui/query-refresh-strip";
-import { STUDENT_CUSTOMER_SOURCE_LABELS, type StudentDetail, type StudentGender, type StudentStatus } from "@/dtos/student.dto";
+import {
+    STUDENT_CUSTOMER_SOURCE_LABELS,
+    STUDENT_LEARNING_STAGE_LABELS,
+    type StudentDetail,
+    type StudentGender,
+    type StudentStatus,
+} from "@/dtos/student.dto";
+import { useAppConfig } from "@/lib/hooks/useAppConfig";
+import { useMoodleStudentSyncStatus } from "@/lib/hooks/useMoodleStudentSyncStatus";
+import { useUniojStudentSyncEnabled } from "@/lib/hooks/useUniojStudentSyncEnabled";
 import { StudentLevelBadge } from "@/components/ui/LevelBadge";
 import {
     buildAdminLikePath,
@@ -121,6 +135,10 @@ export default function AdminStudentDetailPage() {
     const [balancePopupMode, setBalancePopupMode] = useState<"topup" | "withdraw" | null>(null);
     const [walletHistoryOpen, setWalletHistoryOpen] = useState(false);
     const [devicePopupOpen, setDevicePopupOpen] = useState(false);
+    const [uniojLinkPopupOpen, setUniojLinkPopupOpen] = useState(false);
+    const [moodleLinkPopupOpen, setMoodleLinkPopupOpen] = useState(false);
+    const [createPartnerAccountTarget, setCreatePartnerAccountTarget] =
+        useState<PartnerAccountTarget | null>(null);
     const [forceLogoutConfirmOpen, setForceLogoutConfirmOpen] = useState(false);
     const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
     const [accountHandleDialogOpen, setAccountHandleDialogOpen] = useState(false);
@@ -136,6 +154,7 @@ export default function AdminStudentDetailPage() {
         isCustomerCareReadOnlyView,
         canManageStudent,
         canEditStudentProfile,
+        canEditStudentExamsAchievementsAndGallery,
         canManageCustomerCareAssignment,
         canCreateWalletQr,
         canDirectlyAdjustWallet,
@@ -157,6 +176,13 @@ export default function AdminStudentDetailPage() {
         back();
     };
 
+    // Instance IT: hiện giai đoạn học (Học sinh test / Học thử / Học chính thức).
+    const { data: appConfig } = useAppConfig();
+    const isItInstance = appConfig?.profile === "it";
+    // Instance IT: tạo / ghép tài khoản đối tác (UNIOJ, Moodle) — cùng nhóm quyền với «Ghép UNIOJ».
+    const canManagePartnerAccounts = isItInstance && canEditStudentProfile;
+    const moodleSyncStatus = useMoodleStudentSyncStatus(canManagePartnerAccounts);
+    const uniojSyncEnabled = useUniojStudentSyncEnabled(canManagePartnerAccounts);
     const {
         data: student,
         isLoading,
@@ -396,6 +422,8 @@ export default function AdminStudentDetailPage() {
     }
 
     const normalizedStatus = normalizeStatus(student.status);
+    // 10/12/2026: bỏ nút «Chốt lớp học thử» — học thử không xếp lớp trên LMS (xếp lớp là
+    // tính học phí); CSKH chỉ đổi Giai đoạn học trong «Chỉnh sửa hồ sơ».
     const normalizedGender = normalizeGender(student.gender);
     const primaryChipClass = statusBadgeClass(normalizedStatus);
     const parentReceiptEmailEnabled = student.parentReceiptEmailEnabled !== false;
@@ -405,6 +433,24 @@ export default function AdminStudentDetailPage() {
     const avatarBusy =
         uploadAvatarMutation.isPending || deleteAvatarMutation.isPending;
     const canEditAvatar = canEditStudentProfile && Boolean(student.userId);
+    // Instance IT: hồ sơ chưa có tài khoản UNIOJ gắn LMS → ghép tài khoản OJ em tự tạo;
+    // đã có → đổi sang tài khoản khác (vd LMS lỡ tạo tài khoản trùng).
+    const canManageUniojAccount = canManagePartnerAccounts;
+    const canLinkUniojAccount = canManageUniojAccount && !student.uniojUsername;
+    const canChangeUniojAccount = canManageUniojAccount && Boolean(student.uniojUsername);
+    // Tạo sau (mật khẩu tạm): username = account handle LMS → cần hồ sơ đã có tài khoản LMS.
+    const studentAccountHandle = student.accountHandle?.trim() || null;
+    const canCreateUniojAccount =
+        canLinkUniojAccount && uniojSyncEnabled && Boolean(studentAccountHandle);
+    // Moodle THPTQG: ghép chạy cả khi công tắc tắt (`linkAvailable`); tạo cần công tắc bật.
+    const showMoodleAccount = isItInstance && canManageStudent;
+    const canLinkMoodleAccount =
+        canManagePartnerAccounts && moodleSyncStatus.linkAvailable && !student.moodleUsername;
+    const canCreateMoodleAccount =
+        canManagePartnerAccounts &&
+        moodleSyncStatus.enabled &&
+        !student.moodleUsername &&
+        Boolean(studentAccountHandle);
     const contactEmail = student.email?.trim() || "Chưa có email";
     const sePayStaticQrErrorMessage =
         (sePayStaticQrError as { response?: { data?: { message?: string } } } | null)?.response?.data?.message ??
@@ -430,7 +476,7 @@ export default function AdminStudentDetailPage() {
                     onClose={() => setEditPopupOpen(false)}
                     student={student}
                     canManageCustomerCareAssignment={canManageCustomerCareAssignment}
-                    canEditAchievementsAndGallery={canManageStudent}
+                    canEditAchievementsAndGallery={canEditStudentExamsAchievementsAndGallery}
                 />
             ) : null}
             {canManageStudent ? (
@@ -553,6 +599,30 @@ export default function AdminStudentDetailPage() {
                         onConfirm={() => forceLogoutMutation.mutate()}
                     />
                 </>
+            ) : null}
+            {uniojLinkPopupOpen && canManageUniojAccount ? (
+                <LinkUniojAccountPopup
+                    studentId={student.id}
+                    studentName={student.fullName?.trim() || "Học sinh"}
+                    currentUsername={student.uniojUsername}
+                    onClose={() => setUniojLinkPopupOpen(false)}
+                />
+            ) : null}
+            {moodleLinkPopupOpen && canLinkMoodleAccount ? (
+                <LinkMoodleAccountPopup
+                    studentId={student.id}
+                    studentName={student.fullName?.trim() || "Học sinh"}
+                    onClose={() => setMoodleLinkPopupOpen(false)}
+                />
+            ) : null}
+            {createPartnerAccountTarget && studentAccountHandle ? (
+                <CreatePartnerAccountDialog
+                    target={createPartnerAccountTarget}
+                    studentId={student.id}
+                    studentName={student.fullName?.trim() || "Học sinh"}
+                    accountHandle={studentAccountHandle}
+                    onClose={() => setCreatePartnerAccountTarget(null)}
+                />
             ) : null}
             {canManageStudent ? (
                 <StudentDevicePopup
@@ -738,6 +808,83 @@ export default function AdminStudentDetailPage() {
                                                 @{student.accountHandle}
                                             </span>
                                         ) : null}
+                                        {isItInstance && student.learningStage && normalizedStatus !== "inactive" ? (
+                                            <span
+                                                className="inline-flex rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                                                title="Giai đoạn học (quyết định quyền UNIOJ)"
+                                            >
+                                                {STUDENT_LEARNING_STAGE_LABELS[student.learningStage]}
+                                            </span>
+                                        ) : null}
+                                        {canManageStudent && student.uniojUsername ? (
+                                            <span
+                                                className="inline-flex max-w-full truncate rounded-full bg-bg-tertiary px-2.5 py-1 text-xs font-medium text-text-secondary ring-1 ring-border-default"
+                                                title="Tên đăng nhập UNIOJ"
+                                            >
+                                                UNIOJ: {student.uniojUsername}
+                                            </span>
+                                        ) : null}
+                                        {canChangeUniojAccount ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setUniojLinkPopupOpen(true)}
+                                                className="inline-flex min-h-8 items-center rounded-full border border-dashed border-primary/40 px-2.5 py-1 text-xs font-medium text-primary transition hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                                                title="Đổi sang tài khoản UNIOJ khác của học sinh"
+                                            >
+                                                Đổi tài khoản UNIOJ
+                                            </button>
+                                        ) : null}
+                                        {canLinkUniojAccount ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setUniojLinkPopupOpen(true)}
+                                                className="inline-flex min-h-8 items-center rounded-full border border-dashed border-primary/40 px-2.5 py-1 text-xs font-medium text-primary transition hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                                                title="Học sinh đã có tài khoản trên OJ nhưng chưa gắn với LMS"
+                                            >
+                                                Ghép tài khoản UNIOJ
+                                            </button>
+                                        ) : null}
+                                        {canCreateUniojAccount ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setCreatePartnerAccountTarget("unioj")}
+                                                className="inline-flex min-h-8 items-center rounded-full border border-dashed border-primary/40 px-2.5 py-1 text-xs font-medium text-primary transition hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                                                title="Tạo tài khoản UNIOJ với tên đăng nhập LMS và mật khẩu tạm"
+                                            >
+                                                Tạo tài khoản OJ
+                                            </button>
+                                        ) : null}
+                                        {showMoodleAccount ? (
+                                            <span
+                                                className="inline-flex max-w-full truncate rounded-full bg-bg-tertiary px-2.5 py-1 text-xs font-medium text-text-secondary ring-1 ring-border-default"
+                                                title="Tên đăng nhập Moodle THPTQG"
+                                            >
+                                                Moodle THPTQG: {student.moodleUsername || "Chưa có"}
+                                            </span>
+                                        ) : null}
+                                        {showMoodleAccount ? (
+                                            <StudentMoodleSyncBadge sync={student.moodleSync} />
+                                        ) : null}
+                                        {canLinkMoodleAccount ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setMoodleLinkPopupOpen(true)}
+                                                className="inline-flex min-h-8 items-center rounded-full border border-dashed border-primary/40 px-2.5 py-1 text-xs font-medium text-primary transition hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                                                title="Học sinh đã có tài khoản Moodle tạo tay nhưng chưa gắn với LMS"
+                                            >
+                                                Ghép Moodle
+                                            </button>
+                                        ) : null}
+                                        {canCreateMoodleAccount ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setCreatePartnerAccountTarget("moodle")}
+                                                className="inline-flex min-h-8 items-center rounded-full border border-dashed border-primary/40 px-2.5 py-1 text-xs font-medium text-primary transition hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                                                title="Tạo tài khoản Moodle THPTQG với tên đăng nhập LMS và mật khẩu tạm"
+                                            >
+                                                Tạo tài khoản Moodle
+                                            </button>
+                                        ) : null}
                                         {isCustomerCareReadOnlyView ? (
                                             <span className="inline-flex rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
                                                 CSKH
@@ -796,6 +943,7 @@ export default function AdminStudentDetailPage() {
                                 className="min-w-0"
                                 key={student.id}
                                 studentId={student.id}
+                                editable={canEditStudentExamsAchievementsAndGallery}
                             />
                         </div>
 
@@ -890,7 +1038,7 @@ export default function AdminStudentDetailPage() {
                                     mode: "admin",
                                     studentId: student.id,
                                 }}
-                                editable={canManageStudent}
+                                editable={canEditStudentExamsAchievementsAndGallery}
                                 heading=""
                             />
                         </StudentInfoCard>
@@ -898,7 +1046,7 @@ export default function AdminStudentDetailPage() {
                         <StudentInfoCard title="Feedback">
                             <StudentGalleryEditor
                                 studentId={student.id}
-                                editable={canManageStudent}
+                                editable={canEditStudentExamsAchievementsAndGallery}
                                 heading=""
                             />
                         </StudentInfoCard>
@@ -907,7 +1055,7 @@ export default function AdminStudentDetailPage() {
                         <div className="rounded-[1.25rem] border border-border-default bg-bg-secondary/50 p-3.5 sm:rounded-2xl sm:p-4">
                             {isCustomerCareReadOnlyView ? (
                                 <div className="mb-4 rounded-2xl border border-primary/15 bg-primary/5 px-4 py-3 text-sm leading-6 text-text-secondary">
-                                    Bạn đang xem hồ sơ theo quyền CSKH. Có thể chỉnh sửa thông tin hồ sơ (trừ tỷ lệ lợi nhuận CSKH); danh sách lớp, gói học phí và chỉnh số dư ví vẫn bị khóa.
+                                    Bạn đang xem hồ sơ theo quyền CSKH. Có thể chỉnh sửa thông tin hồ sơ (trừ tỷ lệ lợi nhuận CSKH), kể cả giai đoạn học; danh sách lớp, gói học phí và chỉnh số dư ví vẫn bị khóa.
                                 </div>
                             ) : null}
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -919,7 +1067,8 @@ export default function AdminStudentDetailPage() {
                                     </h2>
                                 </div>
                                 {canManageStudent ? (
-                                    <div className="grid w-full gap-2 sm:flex sm:w-auto sm:flex-col sm:items-end">
+                                    <div className="grid w-full gap-2 sm:flex sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+                                        {canManageStudent ? (
                                         <button
                                             type="button"
                                             onClick={() => setClassesPopupOpen(true)}
@@ -936,6 +1085,7 @@ export default function AdminStudentDetailPage() {
                                                 />
                                             </svg>
                                         </button>
+                                        ) : null}
                                     </div>
                                 ) : null}
                             </div>

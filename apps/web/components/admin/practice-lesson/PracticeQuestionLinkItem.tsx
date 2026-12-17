@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ChevronDown, ChevronUp, Pencil, Trash2 } from "lucide-react";
 import { runBackgroundSave } from "@/lib/mutation-feedback";
@@ -71,12 +71,14 @@ export function PracticeQuestionLinkItem({
   hasElectives,
   isAbsolute,
   weighted,
+  scoreSlot,
   compact,
   canMoveUp,
   canMoveDown,
   onMove,
   confirm,
   onSaved,
+  extraActions,
 }: {
   link: QuestionLink;
   /** Nhãn theo bố cục đề, vd "Câu 3". */
@@ -90,6 +92,11 @@ export function PracticeQuestionLinkItem({
   isAbsolute: boolean;
   /** Hồ sơ JP: `points` là trọng số (≥ 1, trống = 1), đề chia 100 theo trọng số. */
   weighted: boolean;
+  /**
+   * Tiết có thang điểm (JP): ô/nhãn điểm câu thay cho trọng số. undefined =
+   * tiết đang chia theo trọng số.
+   */
+  scoreSlot?: ReactNode;
   /** Chế độ xem gọn: cắt ngắn đề bài, ẩn phương án/lời giải. */
   compact: boolean;
   canMoveUp: boolean;
@@ -97,6 +104,8 @@ export function PracticeQuestionLinkItem({
   onMove: (direction: -1 | 1) => void;
   confirm: (opts: ConfirmRequest) => Promise<boolean>;
   onSaved: () => void;
+  /** Thao tác thêm trên thanh câu (vd đưa vào / ra câu lớn — JP). */
+  extraActions?: React.ReactNode;
 }) {
   const [editingPoints, setEditingPoints] = useState(false);
   const [showQuestionForm, setShowQuestionForm] = useState(false);
@@ -211,8 +220,17 @@ export function PracticeQuestionLinkItem({
             {itExamPart(question.type) === "II" ? "1 điểm" : "0,25 điểm"}
           </Badge>
         ) : null}
+        {scoreSlot !== undefined && !isAbsolute ? (
+          // Thang điểm JP: ô điểm nằm cùng hàng, ngay bên trái các nút thao tác.
+          <div className="ml-auto flex items-center">{scoreSlot}</div>
+        ) : null}
         {canEdit ? (
-          <div className="ml-auto flex items-center">
+          <div
+            className={cn(
+              "flex items-center",
+              (scoreSlot === undefined || isAbsolute) && "ml-auto",
+            )}
+          >
             {inSet ? null : (
               <>
                 <IconButton
@@ -231,6 +249,7 @@ export function PracticeQuestionLinkItem({
                 </IconButton>
               </>
             )}
+            {extraActions}
             <IconButton
               label="Sửa câu hỏi trong ngân hàng"
               onClick={() => void openQuestionForm()}
@@ -382,6 +401,21 @@ export function PracticeQuestionLinkItem({
                 <span className="font-semibold text-success">
                   {answers.join(" / ")}
                 </span>
+                {question.blankChoices?.[i]?.length ? (
+                  <span>
+                    {" "}
+                    · trắc nghiệm {question.blankChoices[i].length} phương án
+                  </span>
+                ) : null}
+                {!compact && question.blankExplanations?.[i]?.trim() ? (
+                  <div className="pl-6 text-text-secondary">
+                    <span className="font-medium">Giải thích:</span>
+                    <MathContent
+                      content={question.blankExplanations[i].trim()}
+                      className="text-xs text-text-secondary [&_p]:mb-1"
+                    />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ol>
@@ -400,7 +434,7 @@ export function PracticeQuestionLinkItem({
           </details>
         ) : null}
 
-        {(hasElectives && isTrueFalse) || !isAbsolute ? (
+        {(hasElectives && isTrueFalse) || (!isAbsolute && scoreSlot === undefined) ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {hasElectives && isTrueFalse ? (
               <QuestionSlotSelect
@@ -409,11 +443,14 @@ export function PracticeQuestionLinkItem({
                 onChange={(slot) => void saveSlot(slot)}
               />
             ) : null}
-            {isAbsolute ? null : editingPoints ? (
+            {isAbsolute || scoreSlot !== undefined ? null : editingPoints ? (
               <span className="inline-flex items-center gap-1">
                 <input
                   type="number"
                   min={weighted ? 1 : 0}
+                  // Bấm "Trọng số" là để gõ ngay — không bắt bấm thêm vào ô.
+                  autoFocus
+                  onFocus={(e) => e.target.select()}
                   value={pointsDraft}
                   onChange={(e) => setPointsDraft(e.target.value)}
                   onKeyDown={(e) => {

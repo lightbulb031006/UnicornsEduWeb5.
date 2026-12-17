@@ -18,7 +18,7 @@ class OptionCountDto {
 }
 
 export class AppConfigResponseDto implements LmsProfileConfig {
-  @ApiProperty({ enum: ['it', 'jp', 'eng'], example: 'it' })
+  @ApiProperty({ enum: ['it', 'jp', 'eng', 'physics'], example: 'it' })
   profile!: LmsProfile;
 
   @ApiProperty({
@@ -65,6 +65,11 @@ export class AppConfigResponseDto implements LmsProfileConfig {
   essayInputSizes!: boolean;
 
   @ApiProperty({
+    description: 'Câu tự luận đặt được giới hạn số ký tự câu trả lời (JP)',
+  })
+  essayMaxChars!: boolean;
+
+  @ApiProperty({
     description:
       'Ngân hàng câu hỏi có Tư liệu dùng chung — nhiều câu dựa vào một đoạn văn/ảnh (JP)',
   })
@@ -87,4 +92,10 @@ export class AppConfigResponseDto implements LmsProfileConfig {
       'Đề in: xuất PDF đề trắng của tiết thực hành theo form đề tốt nghiệp THPT (IT bật; JP/ENG tắt)',
   })
   examPrint!: boolean;
+
+  @ApiProperty({
+    description:
+      'Câu lớn: yêu cầu chung + các ý (câu ngân hàng) trong tiết thực hành / bài tập ôn nhẹ (JP bật; IT/ENG tắt)',
+  })
+  compoundQuestions!: boolean;
 }

@@ -15,7 +15,7 @@ Luật trên từng nhân sự đích nằm ở `apps/api/src/staff/sale-cs-head
 | Sửa hồ sơ chuyên môn | Như bật/tắt role **và** đích là thành viên đội (có `sale` hoặc `customer_care`) | Ngoài đội, role trưởng, Admin |
 | Đổi tên đăng nhập (16/11) | Như khoá tài khoản (tên đăng nhập là của cả tài khoản) | Như khoá tài khoản |
 
-Mỗi dòng trả về kèm `permissions { canEditRoles, canLockAccount, canEditProfile, canEditAchievements, canEditAccountHandle }` tính bằng cùng hàm policy, web chỉ hiện nút theo cờ này; backend vẫn chặn lại khi gọi.
+Mỗi dòng trả về kèm `permissions { canEditRoles, canLockAccount, canEditProfile, canEditAchievements, canManageBonuses, canEditAccountHandle }` tính bằng cùng hàm policy, web chỉ hiện nút theo cờ này; backend vẫn chặn lại khi gọi.
 
 ## Field allowlist
 
@@ -39,7 +39,10 @@ Chi tiết (`GET /sale-cs-team/members/:staffId`, cũng là response của `prof
 | PUT | `/sale-cs-team/members/:staffId/achievements/:achievementId/highlight` | Gắn sao thành tích nổi bật (gỡ sao dòng cũ). |
 | POST / DELETE | `/sale-cs-team/members/:staffId/achievements/:achievementId/image` | Tải/thay · gỡ ảnh minh chứng. |
 | GET | `/sale-cs-team/members/:staffId/sale-allowances` | Trợ cấp sale (`extra_allowances.role_type = sale`): `id`, `month`, `note`, `createdAt`, `student { id, fullName }`. **Không** có `amount` / `status` / thuế. Query `month` (`YYYY-MM`, bỏ trống = mọi tháng; sai định dạng `400`). |
-| GET | `/sale-cs-team/members/:staffId/bonuses` | Thưởng có **số tiền**: `id`, `workType`, `amount`, `status`, `note`, `month`, `date`, `createdAt` (ISO, thời điểm tạo — card «Thưởng tháng» hiện giờ tạo như admin). Chỉ đọc — không có endpoint tạo/sửa. Query `month` như trên. |
+| GET | `/sale-cs-team/members/:staffId/bonuses` | Thưởng có **số tiền**: `id`, `workType`, `amount`, `status`, `note`, `month`, `date`, `createdAt` (ISO, thời điểm tạo — card «Thưởng tháng» hiện giờ tạo như admin). Query `month` như trên. |
+| POST | `/sale-cs-team/members/:staffId/bonuses` | Thêm thưởng/phạt (14/12). Body `{ workType, month, amount, note? }` — **số âm = phạt**. Người nhận lấy từ URL, trạng thái luôn `pending` (không nhận `status`/`staffId`). Phạm vi `assertSaleCsHeadCanManageBonuses` = cờ `canManageBonuses`: thành viên đội, không phải mình / Admin / người mang role trưởng → 403. Ghi `action_history` (`bonus`). |
+| PATCH | `/sale-cs-team/members/:staffId/bonuses/:bonusId` | Sửa `workType` / `month` / `amount` / `note`. Khoản phải thuộc đúng `staffId` (khác → 404) và còn `pending` (đã thanh toán → 403, chỉ Admin / Kế toán chi sửa qua `/bonus`). |
+| DELETE | `/sale-cs-team/members/:staffId/bonuses/:bonusId` | Xoá khoản `pending`, cùng điều kiện PATCH. |
 | PATCH | `/sale-cs-team/members/:staffId/roles` | Body `{ roles: ("sale"\|"customer_care")[] }` = trạng thái đích của 2 role; role khác giữ nguyên. `400` nếu không còn role nào. Tắt `customer_care` → **gỡ gán mọi học sinh** người đó đang chăm sóc (xoá `customer_care_service`) trong cùng transaction với lệnh ghi role (follow-up 13/11 mục 2.1; trước đây `400` «còn học sinh»); bật lại không khôi phục; `attendance` đã ghi (CSKH, hệ số, hoa hồng trưởng phòng) giữ nguyên, buổi mới của học sinh chưa gán không sinh hoa hồng CSKH / trưởng phòng. Tắt role → xoá mức đè lương cứng của role đó (`syncStaffRoleOverridesInTx`). Ghi `action_history` (before/after kèm `customerCareStudentCount`), xoá cache auth của đích. Trả `{ id, roles, releasedCustomerCareStudentCount }`. |
 | PATCH | `/sale-cs-team/members/:staffId/account-status` | Body `{ locked: boolean }` → `users.status` `inactive`/`active`. Ghi `action_history`, xoá cache auth (phiên đang mở bị chặn ngay). `400` nếu nhân sự chưa có tài khoản. |
 | PATCH | `/sale-cs-team/members/:staffId/account-handle` | Body `{ accountHandle }` (3–50 ký tự, không khoảng trắng / `@`, không trùng — luật chung `src/user/account-handle.ts`). Đổi `users.account_handle`, ghi `action_history` (entity `staff`), xoá cache auth; không đăng xuất thiết bị. `400` sai định dạng / trùng / chưa có tài khoản; `403` ngoài phạm vi. Trả `{ id, accountHandle }`. |

@@ -2,6 +2,14 @@ import type {
   CreateStudentWalletDirectTopUpRequestPayload,
   CreateStudentPayload,
   SetStudentEmailVerifiedResult,
+  LinkStudentUniojAccountPayload,
+  LinkStudentUniojAccountResult,
+  ChangeStudentUniojAccountResult,
+  CreateStudentMoodleAccountResult,
+  CreateStudentPartnerAccountPayload,
+  CreateStudentUniojAccountResult,
+  LinkStudentMoodleAccountPayload,
+  LinkStudentMoodleAccountResult,
   StudentAssignableUser,
   StudentDetail,
   StudentExamScheduleItem,
@@ -165,6 +173,75 @@ export async function updateStudentStatus(
     status,
     ...(reason?.trim() ? { reason: reason.trim() } : {}),
   });
+  return response.data;
+}
+
+/** Instance IT: ghép tài khoản UNIOJ em tự tạo vào hồ sơ chưa có tài khoản UNIOJ. */
+export async function linkStudentUniojAccount(
+  id: string,
+  payload: LinkStudentUniojAccountPayload,
+): Promise<LinkStudentUniojAccountResult> {
+  const response = await api.post<LinkStudentUniojAccountResult>(
+    `/student/${encodeURIComponent(id)}/unioj-link`,
+    payload,
+  );
+  return response.data;
+}
+
+/** Instance IT: ghép Tài khoản Moodle THPTQG tạo tay có sẵn vào hồ sơ chưa có Tài khoản Moodle. */
+export async function linkStudentMoodleAccount(
+  id: string,
+  payload: LinkStudentMoodleAccountPayload,
+): Promise<LinkStudentMoodleAccountResult> {
+  const response = await api.post<LinkStudentMoodleAccountResult>(
+    `/student/${encodeURIComponent(id)}/moodle-link`,
+    payload,
+  );
+  return response.data;
+}
+
+/**
+ * Instance IT: tạo Tài khoản UNIOJ cho học sinh đã có tài khoản LMS (username = account handle,
+ * mật khẩu tạm do người tạo gõ, LMS không lưu).
+ */
+export async function createStudentUniojAccount(
+  id: string,
+  payload: CreateStudentPartnerAccountPayload,
+): Promise<CreateStudentUniojAccountResult> {
+  const response = await api.post<CreateStudentUniojAccountResult>(
+    `/student/${encodeURIComponent(id)}/unioj-account`,
+    payload,
+  );
+  return response.data;
+}
+
+/**
+ * Instance IT: tạo Tài khoản Moodle THPTQG cho học sinh đã có tài khoản LMS (username = account
+ * handle, mật khẩu tạm do người tạo gõ, LMS không lưu).
+ */
+export async function createStudentMoodleAccount(
+  id: string,
+  payload: CreateStudentPartnerAccountPayload,
+): Promise<CreateStudentMoodleAccountResult> {
+  const response = await api.post<CreateStudentMoodleAccountResult>(
+    `/student/${encodeURIComponent(id)}/moodle-account`,
+    payload,
+  );
+  return response.data;
+}
+
+/**
+ * Instance IT: đổi tài khoản UNIOJ đã ghép sang tài khoản khác (vd LMS lỡ tạo tài khoản trùng).
+ * Tài khoản cũ bị gỡ role + lớp OJ do LMS thêm khi công tắc đồng bộ bật.
+ */
+export async function changeStudentUniojAccount(
+  id: string,
+  payload: LinkStudentUniojAccountPayload,
+): Promise<ChangeStudentUniojAccountResult> {
+  const response = await api.put<ChangeStudentUniojAccountResult>(
+    `/student/${encodeURIComponent(id)}/unioj-link`,
+    payload,
+  );
   return response.data;
 }
 

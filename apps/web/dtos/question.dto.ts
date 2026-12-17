@@ -27,6 +27,10 @@ export const BLANK_MARKER = "[[___]]";
 export const MAX_BLANKS = 10;
 export const MAX_ANSWERS_PER_BLANK = 10;
 export const BLANK_ANSWER_MAX_LENGTH = 200;
+/** Ô trắc nghiệm (đọc hiểu đục lỗ): 2–6 phương án mỗi ô; mặc định 4 như JLPT. */
+export const MIN_CHOICES_PER_BLANK = 2;
+export const MAX_CHOICES_PER_BLANK = 6;
+export const DEFAULT_CHOICES_PER_BLANK = 4;
 
 export function countBlanks(content: string): number {
   return content.split(BLANK_MARKER).length - 1;
@@ -77,18 +81,8 @@ export const QUESTION_SKILL_LABELS: Record<QuestionSkillDto, string> = {
   [QuestionSkillDto.writing]: "Viết câu",
 };
 
-/** Kiểu ô nhập câu tự luận (JP). null = ô dài (câu cũ / hồ sơ khác). */
+/** Kiểu ô nhập câu tự luận (JP, cũ — form mới dùng `essayMaxChars`). null = ô dài. */
 export type EssayInputSizeDto = "short" | "long";
-
-export const ESSAY_INPUT_SIZE_LABELS: Record<EssayInputSizeDto, string> = {
-  short: "Ô ngắn (một dòng)",
-  long: "Ô dài (nhiều dòng)",
-};
-
-/** Lựa chọn dropdown kiểu ô tự luận. */
-export const ESSAY_INPUT_SIZE_OPTIONS = (
-  Object.keys(ESSAY_INPUT_SIZE_LABELS) as EssayInputSizeDto[]
-).map((size) => ({ value: size, label: ESSAY_INPUT_SIZE_LABELS[size] }));
 
 /** Lựa chọn dropdown kiểu nhãn Câu Đúng/Sai, vd "○ / ×". */
 export const TF_LABEL_STYLE_OPTIONS = (
@@ -118,10 +112,19 @@ export interface Question {
   skills: QuestionSkillDto[];
   /** Kiểu ô tự luận (JP); null = ô dài. */
   essayInputSize: EssayInputSizeDto | null;
+  /** Giới hạn ký tự câu trả lời tự luận (JP); null = không giới hạn. */
+  essayMaxChars: number | null;
   /** Kiểu nhãn Câu Đúng/Sai (JP); null = ○/×. */
   tfLabelStyle: TrueFalseLabelStyleDto | null;
   /** Đáp án hợp lệ từng ô (câu điền vào ô trống); null với loại khác. */
   blankAnswerKey: string[][] | null;
+  /**
+   * Câu điền vào ô trống dạng trắc nghiệm: phương án từng ô (null = học sinh
+   * tự gõ). Khi có, `blankAnswerKey[i]` = [phương án đúng của ô i].
+   */
+  blankChoices?: string[][] | null;
+  /** Câu điền vào ô trống: giải thích riêng từng ô (`""` = ô không có); null = không có. */
+  blankExplanations?: string[] | null;
   /** Tư liệu dùng chung (JP); null = câu đứng riêng. */
   sharedMaterialId: string | null;
   /** Audio nhúng (JP); null = không có. */
@@ -154,8 +157,11 @@ export type QuestionFormInitial = Pick<
       Question,
       | "skills"
       | "essayInputSize"
+      | "essayMaxChars"
       | "tfLabelStyle"
       | "blankAnswerKey"
+      | "blankChoices"
+      | "blankExplanations"
       | "sharedMaterialId"
       | "audio"
     >
@@ -174,8 +180,13 @@ export interface CreateQuestionInput {
   answerGuide?: string;
   skills?: QuestionSkillDto[];
   essayInputSize?: EssayInputSizeDto | null;
+  essayMaxChars?: number | null;
   tfLabelStyle?: TrueFalseLabelStyleDto | null;
   blankAnswerKey?: string[][];
+  /** Câu điền ô trống dạng trắc nghiệm; null = tự gõ (sửa câu: bỏ trắc nghiệm). */
+  blankChoices?: string[][] | null;
+  /** Giải thích riêng từng ô; null = không có (sửa câu: bỏ hết). */
+  blankExplanations?: string[] | null;
 }
 
 export type UpdateQuestionInput = Partial<
@@ -215,8 +226,10 @@ export interface AiQuestionItem {
   answerGuide?: string;
   /** Câu điền vào ô trống: đáp án hợp lệ từng ô `[[___]]`. */
   blankAnswerKey?: string[][];
-  /** Câu tự luận (JP): ô một dòng / nhiều dòng. */
+  /** Câu tự luận (JP, cũ): ô một dòng / nhiều dòng. */
   essayInputSize?: EssayInputSizeDto;
+  /** Câu tự luận (JP): giới hạn số ký tự câu trả lời. */
+  essayMaxChars?: number;
   /** Câu Đúng/Sai (JP): kiểu nhãn. */
   tfLabelStyle?: TrueFalseLabelStyleDto;
   difficulty: string;
@@ -244,6 +257,7 @@ export interface BulkCreateQuestionInput {
     answerGuide?: string;
     blankAnswerKey?: string[][];
     essayInputSize?: EssayInputSizeDto;
+    essayMaxChars?: number;
     tfLabelStyle?: TrueFalseLabelStyleDto;
     difficultyLevelId: string;
     skills?: QuestionSkillDto[];

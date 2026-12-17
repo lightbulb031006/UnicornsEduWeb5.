@@ -22,6 +22,8 @@ import {
   ClassDetail,
   CreateClassPayload,
   UpdateClassBasicInfoPayload,
+  UpdateClassUniojLinkPayload,
+  UpdateClassUniojLinkResponse,
   UpdateClassPayload,
   UpdateClassPricingModePayload,
   UpdateClassSchedulePayload,
@@ -736,6 +738,16 @@ export async function updateClassBasicInfo(
   return response.data;
 }
 
+/** **Liên kết OJ** của lớp (instance IT): Admin + Trưởng ban Đào tạo + Trưởng phòng. */
+export async function updateClassUniojLink(
+  id: string,
+  data: UpdateClassUniojLinkPayload,
+): Promise<UpdateClassUniojLinkResponse> {
+  const safeId = encodeURIComponent(id);
+  const response = await api.patch(`/class/${safeId}/unioj-link`, data);
+  return response.data;
+}
+
 /** **Học phí lớp** (#272): Admin + Trưởng phòng Sale & CSKH. */
 export async function updateClassTuition(
   id: string,
@@ -890,6 +902,7 @@ import type {
   UpdateCourseLessonPayload,
   QuestionLink,
   QuestionLinkSummary,
+  LessonScoringPayload,
   CreateQuestionLinkPayload,
   UpdateQuestionLinkPayload,
   LessonQuizQuestion,
@@ -1095,6 +1108,18 @@ export async function getPracticeLessonQuestionSummary(
   return response.data;
 }
 
+/** Đặt tổng điểm + điểm từng câu của tiết thực hành (JP). Trả summary mới. */
+export async function updatePracticeLessonScoring(
+  lessonId: string,
+  payload: LessonScoringPayload,
+): Promise<QuestionLinkSummary> {
+  const response = await api.put<QuestionLinkSummary>(
+    contentApiPaths.lessonQuestionsScoring(lessonId),
+    payload,
+  );
+  return response.data;
+}
+
 export async function isPracticeLessonAssigned(
   lessonId: string,
 ): Promise<boolean> {
@@ -1116,9 +1141,11 @@ export async function getLessonQuizzes(
 export async function linkQuizQuestions(
   lessonId: string,
   questionIds: string[],
+  compoundId?: string,
 ): Promise<void> {
   await api.post(contentApiPaths.lessonQuizzes(lessonId), {
     questionIds,
+    ...(compoundId && { compoundId }),
   });
 }
 

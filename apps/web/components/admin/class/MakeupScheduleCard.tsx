@@ -25,6 +25,10 @@ import {
 } from "@/components/ui/time-input.helpers";
 import UpgradedSelect from "@/components/ui/UpgradedSelect";
 import ClassCard from "./ClassCard";
+import PastMakeupEventsPopup, {
+  isUntaughtMakeupEvent,
+  type PastMakeupEventAccess,
+} from "./PastMakeupEventsPopup";
 
 type TeacherOption = {
   id: string;
@@ -46,7 +50,8 @@ type MakeupScheduleCardProps = {
   canDeleteEvent?: (event: MakeupScheduleEventRecord) => boolean;
   canResync?: boolean;
   canResyncEvent?: (event: MakeupScheduleEventRecord) => boolean;
-  onOpenPastEvents?: () => void;
+  /** Hiện nút «Xem buổi bù đã qua» (31 ngày trước → hôm qua). */
+  showPastEvents?: boolean;
   disabledCreateMessage?: string;
   month?: string;
   missedTeachingAlerts?: MissedTeachingAlert[];
@@ -162,6 +167,15 @@ function getTodayDateValue(): string {
   const year = today.getFullYear();
   const month = String(today.getMonth() + 1).padStart(2, "0");
   const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function shiftDateValue(dateValue: string, days: number): string {
+  const date = new Date(`${dateValue}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
 
@@ -653,7 +667,7 @@ export default function MakeupScheduleCard({
   canDeleteEvent,
   canResync = false,
   canResyncEvent,
-  onOpenPastEvents,
+  showPastEvents = false,
   disabledCreateMessage,
   month,
   missedTeachingAlerts = [],
@@ -725,6 +739,55 @@ export default function MakeupScheduleCard({
   const [editorMode, setEditorMode] = useState<"create" | "edit">("create");
   const [editingEvent, setEditingEvent] = useState<MakeupScheduleEventRecord | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [editorReadOnly, setEditorReadOnly] = useState(false);
+  const [isPastPopupOpen, setIsPastPopupOpen] = useState(false);
+
+  const canEditEventItem = (event: MakeupScheduleEventRecord) =>
+    canEdit && (!canEditEvent || canEditEvent(event));
+  const openEditEditor = (event: MakeupScheduleEventRecord, readOnly: boolean) => {
+    setEditorMode("edit");
+    setEditingEvent(event);
+    setEditorReadOnly(readOnly);
+    setIsEditorOpen(true);
+  };
+
+  const pastRange = useMemo(
+    () => ({
+      startDate: shiftDateValue(todayDate, -31),
+      endDate: shiftDateValue(todayDate, -1),
+    }),
+    [todayDate],
+  );
+  // Cùng prefix `makeup-events` với list chính → mọi mutation invalidate luôn list buổi đã qua.
+  const pastEventsQuery = useQuery({
+    queryKey: [
+      ...queryKeyPrefix,
+      "makeup-events",
+      classId,
+      "past",
+      pastRange.startDate,
+      pastRange.endDate,
+    ],
+    queryFn: () =>
+      listFn(classId, {
+        startDate: pastRange.startDate,
+        endDate: pastRange.endDate,
+        page: 1,
+        limit: 100,
+      }),
+    enabled: showPastEvents && Boolean(classId),
+    staleTime: 60_000,
+  });
+  const pastItems = pastEventsQuery.data?.data ?? [];
+  const untaughtPastCount = pastItems.filter(isUntaughtMakeupEvent).length;
+  const getPastEventAccess = (event: MakeupScheduleEventRecord): PastMakeupEventAccess => {
+    // Buổi đã liên kết buổi học (đã có nhận xét) → chỉ xem với mọi role.
+    const canEditPast = isUntaughtMakeupEvent(event) && canEditEventItem(event);
+    return {
+      canEdit: canEditPast,
+      canOpen: canEditPast || canEdit || canViewEventDetails,
+    };
+  };
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: makeupQueryKey,
@@ -869,13 +932,18 @@ export default function MakeupScheduleCard({
       className="w-full"
       action={
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-          {onOpenPastEvents ? (
+          {showPastEvents ? (
             <button
               type="button"
-              onClick={onOpenPastEvents}
-              className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-border-default bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-primary transition-colors duration-200 hover:bg-bg-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus sm:min-h-0 sm:w-auto"
+              onClick={() => setIsPastPopupOpen(true)}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border border-border-default bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-primary transition-colors duration-200 hover:bg-bg-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus sm:min-h-0 sm:w-auto"
             >
               Xem buổi bù đã qua
+              {untaughtPastCount > 0 ? (
+                <span className="rounded-full bg-warning/15 px-1.5 py-0.5 text-[11px] font-semibold text-warning">
+                  {untaughtPastCount} chưa dạy
+                </span>
+              ) : null}
             </button>
           ) : null}
           {canCreate ? (
@@ -884,6 +952,7 @@ export default function MakeupScheduleCard({
               onClick={() => {
                 setEditorMode("create");
                 setEditingEvent(null);
+                setEditorReadOnly(false);
                 setIsEditorOpen(true);
               }}
               className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-border-default bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-primary transition-colors duration-200 hover:bg-bg-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus sm:min-h-0 sm:w-auto"
@@ -940,7 +1009,7 @@ export default function MakeupScheduleCard({
         <div className="space-y-3">
           {items.map((item) => {
             const teacherName = item.teacherName ?? teacherNameById.get(item.teacherId) ?? "Chua ro";
-            const canEditThisEvent = canEdit && (!canEditEvent || canEditEvent(item));
+            const canEditThisEvent = canEditEventItem(item);
             const canOpenThisEvent = canEditThisEvent || canViewEventDetails;
 
             return (
@@ -950,11 +1019,7 @@ export default function MakeupScheduleCard({
                 tabIndex={canOpenThisEvent ? 0 : undefined}
                 onClick={
                   canOpenThisEvent
-                    ? () => {
-                        setEditorMode("edit");
-                        setEditingEvent(item);
-                        setIsEditorOpen(true);
-                      }
+                    ? () => openEditEditor(item, !canEditThisEvent)
                     : undefined
                 }
                 onKeyDown={
@@ -962,9 +1027,7 @@ export default function MakeupScheduleCard({
                     ? (event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
-                          setEditorMode("edit");
-                          setEditingEvent(item);
-                          setIsEditorOpen(true);
+                          openEditEditor(item, !canEditThisEvent);
                         }
                       }
                     : undefined
@@ -1059,10 +1122,9 @@ export default function MakeupScheduleCard({
                       {canEditThisEvent ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditorMode("edit");
-                            setEditingEvent(item);
-                            setIsEditorOpen(true);
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openEditEditor(item, false);
                           }}
                           className="inline-flex items-center justify-center rounded-lg border border-border-default bg-bg-secondary px-3 py-2 text-xs font-semibold text-text-primary transition-colors hover:bg-bg-tertiary focus:outline-none focus:ring-2 focus:ring-border-focus"
                         >
@@ -1110,6 +1172,23 @@ export default function MakeupScheduleCard({
         </div>
       ) : null}
 
+      {/* Popup `aria-modal` + focus trap → tạm ẩn khi editor mở để editor nhận focus/a11y;
+          editor đóng (lưu/huỷ) thì popup hiện lại. */}
+      {isPastPopupOpen && !isEditorOpen ? (
+        <PastMakeupEventsPopup
+          range={pastRange}
+          items={pastItems}
+          isLoading={pastEventsQuery.isLoading}
+          isError={pastEventsQuery.isError}
+          resolveTeacherName={(event) =>
+            event.teacherName ?? teacherNameById.get(event.teacherId) ?? "Chưa rõ gia sư"
+          }
+          getAccess={getPastEventAccess}
+          onOpenEvent={(event, access) => openEditEditor(event, !access.canEdit)}
+          onClose={() => setIsPastPopupOpen(false)}
+        />
+      ) : null}
+
       {isEditorOpen ? (
         <MakeupEditorDialog
           key={`${editorMode}-${editingEvent?.id ?? "new"}-${todayDate}-${defaultTeacherId ?? ""}-${teacherMode}`}
@@ -1122,7 +1201,7 @@ export default function MakeupScheduleCard({
           teacherMode={teacherMode}
           missedTeachingAlerts={missedTeachingAlerts}
           isSubmitting={isSubmitting}
-          readOnly={editorMode === "edit" && !canEdit}
+          readOnly={editorMode === "edit" && editorReadOnly}
           canDelete={
             editingEvent
               ? canDelete && (!canDeleteEvent || canDeleteEvent(editingEvent))

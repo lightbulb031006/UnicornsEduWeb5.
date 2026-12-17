@@ -31,7 +31,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import MathContent from "@/components/ui/MathContent";
 import QuestionAudio from "@/components/student/QuestionAudio";
 import { cn } from "@/lib/utils";
-import type { LessonQuizQuestion, LessonQuizAnswer } from "@/dtos/course-content.dto";
+import CompoundBlock from "@/components/student/CompoundBlock";
+import type {
+  LessonQuizQuestion,
+  LessonQuizAnswer,
+} from "@/dtos/course-content.dto";
 import type { BlankAnswers, TrueFalseChoices } from "@/dtos/attempt.dto";
 import FillBlankInputs from "@/components/student/FillBlankInputs";
 import OrderingCards from "@/components/student/OrderingCards";
@@ -44,7 +48,11 @@ import EssayAnswerInput from "@/components/student/EssayAnswerInput";
 import SharedMaterialPanel from "@/components/student/SharedMaterialPanel";
 import MaterialBlock from "@/components/student/MaterialBlock";
 import { openAudio } from "@/lib/attempt-audio";
-import { materialHeaders, materialSegments } from "@/lib/exam-layout";
+import {
+  compoundSegments,
+  materialHeaders,
+  materialSegments,
+} from "@/lib/exam-layout";
 import { CONTENT_LIMITS, overLimitMessage } from "@/dtos/content-limits";
 import { formatVnDate } from "@/lib/formatters";
 import { studentClassLessonsHref } from "@/lib/course-content-routes";
@@ -124,7 +132,8 @@ export default function StudentTopicDetailPage() {
 
   if (topicError || !topic) {
     const errorMessage =
-      (topicErr as { response?: { data?: { message?: string } } })?.response?.data?.message ??
+      (topicErr as { response?: { data?: { message?: string } } })?.response
+        ?.data?.message ??
       "Không tìm thấy tiết học hoặc bạn không có quyền truy cập tiết học của lớp này.";
 
     return (
@@ -165,7 +174,11 @@ export default function StudentTopicDetailPage() {
   const isPractice = topic.kind === "practice";
   if (isPractice) {
     return (
-      <PracticeLessonRedirect classId={classId} lessonId={lessonId} title={topic.title} />
+      <PracticeLessonRedirect
+        classId={classId}
+        lessonId={lessonId}
+        title={topic.title}
+      />
     );
   }
   const hasVideo = Boolean(topic.hasVideo);
@@ -222,13 +235,18 @@ export default function StudentTopicDetailPage() {
 
       {/* Video */}
       {hasVideo && (
-        <section aria-label="Video tiết học" className="space-y-3 max-w-4xl mx-auto w-full">
+        <section
+          aria-label="Video tiết học"
+          className="space-y-3 max-w-4xl mx-auto w-full"
+        >
           <div className="flex items-center justify-between px-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-primary flex items-center gap-1.5">
               <PlayCircle className="size-4" />
               {topic.title || "Video tiết học"}
             </span>
-            <span className="text-[11px] text-text-muted">Bảo mật nội dung</span>
+            <span className="text-[11px] text-text-muted">
+              Bảo mật nội dung
+            </span>
           </div>
           <div className="overflow-hidden rounded-2xl shadow-xl border border-border-default bg-black">
             <ProtectedVideoPlayer
@@ -259,10 +277,7 @@ export default function StudentTopicDetailPage() {
       )}
 
       {/* Quiz Section */}
-      <LessonQuizSection
-        classId={classId}
-        lessonId={lessonId}
-      />
+      <LessonQuizSection classId={classId} lessonId={lessonId} />
 
       {!hasVideo && !hasContent && (
         <div className="rounded-2xl border border-dashed border-border-default bg-bg-surface p-10 text-center text-sm text-text-muted">
@@ -345,9 +360,10 @@ function LessonQuizSection({
   const quizMaterials = materialHeaders(
     quizzes,
     (q) => withOpenAudio(q.question.sharedMaterial),
+    (i) => quizNumber(quizzes, i),
   );
   const quizGapNumbers = new Map(
-    quizzes.map((q, i) => [q.questionId, i + 1]),
+    quizzes.map((q, i) => [q.questionId, quizNumber(quizzes, i)]),
   );
 
   const submitMutation = useMutation({
@@ -417,7 +433,12 @@ function LessonQuizSection({
             <QuizReview answers={savedAnswers} />
           ) : (
             <div className="space-y-4">
-              {materialSegments(quizMaterials).map(({ header, indices }) => {
+              {compoundSegments(
+                materialSegments(quizMaterials),
+                quizzes,
+                (q) => q.compound,
+                (i) => quizNumber(quizzes, i),
+              ).map(({ header, indices, compound }) => {
                 const inputs = indices.map((idx) => {
                   const quiz = quizzes[idx];
                   return (
@@ -447,6 +468,10 @@ function LessonQuizSection({
                   >
                     {inputs}
                   </MaterialBlock>
+                ) : compound ? (
+                  <CompoundBlock key={key} {...compound}>
+                    {inputs}
+                  </CompoundBlock>
                 ) : (
                   <Fragment key={key}>{inputs}</Fragment>
                 );
@@ -488,7 +513,9 @@ function QuizQuestionInput({
   return (
     <div className="rounded-xl border border-border-default p-4">
       <div className="text-sm font-medium text-text-primary mb-3">
-        <span className="text-primary mr-1">Câu {index + 1}.</span>
+        <span className="text-primary mr-1">
+          Câu {quiz.label ?? index + 1}.
+        </span>
         <MathContent
           content={
             quiz.question.type === "fill_blank"
@@ -542,6 +569,7 @@ function QuizAnswerField({
         <FillBlankInputs
           name={`quiz-${quiz.questionId}`}
           count={quiz.question.blankCount ?? 0}
+          choices={quiz.question.blankChoices}
           answers={value?.blankAnswers}
           disabled={false}
           reveal={false}
@@ -602,6 +630,7 @@ function QuizAnswerField({
         <EssayAnswerInput
           value={value?.essayAnswer}
           size={quiz.question.essayInputSize}
+          maxChars={quiz.question.essayMaxChars}
           rows={4}
           className="rounded-lg"
           onChange={(essayAnswer) => onChange({ essayAnswer })}
@@ -630,104 +659,140 @@ function withOpenAudio(
     : material;
 }
 
+/** Số câu (phần trước dấu chấm của nhãn "3.1"); không có nhãn thì i + 1. */
+function quizNumber(rows: { label?: string | null }[], i: number): number {
+  const n = Number.parseInt(rows[i]?.label ?? "", 10);
+  return Number.isNaN(n) ? i + 1 : n;
+}
+
 function QuizReview({ answers }: { answers: LessonQuizAnswer[] }) {
   const reviewMaterials = materialHeaders(
     answers,
     (a) => withOpenAudio(a.question.sharedMaterial),
+    (i) => quizNumber(answers, i),
   );
   const reviewGapNumbers = new Map(
-    answers.map((a, i) => [a.questionId, i + 1]),
+    answers.map((a, i) => [a.questionId, quizNumber(answers, i)]),
   );
   return (
     <div className="space-y-4">
       <p className="text-xs text-text-muted mb-2">
         Bạn đã nộp bài. Dưới đây là câu trả lời của bạn kèm đáp án đúng.
       </p>
-      {answers.map((ans, idx) => {
-        const isCorrect = isLightQuizAnswerCorrect(ans);
-        const isEssay = ans.question.type === "essay";
-
-        return (
-          <Fragment key={ans.questionId}>
-          {reviewMaterials[idx] && (
-            <SharedMaterialPanel
-              header={reviewMaterials[idx]}
-              gapNumbers={reviewGapNumbers}
-            />
-          )}
-          <div
-            className={cn(
-              "rounded-xl border p-4",
-              isCorrect
-                ? "border-success/30 bg-success/5"
-                : isEssay
-                  ? "border-border-default"
-                  : "border-error/30 bg-error/5",
-            )}
-          >
-            <div className="text-sm font-medium text-text-primary mb-2">
-              <span className="text-primary mr-1">Câu {idx + 1}.</span>
-              <MathContent
-                content={
-                  ans.question.type === "fill_blank"
-                    ? numberBlanks(ans.question.content)
-                    : ans.question.content
-                }
-                className="inline [&>p:first-child]:inline"
-              />
-            </div>
-            {ans.question.audioUrl ? (
-              <div className="mb-2">
-                <QuestionAudio url={ans.question.audioUrl} />
-              </div>
-            ) : null}
-
-            {/* Student answer */}
-            <div className="mb-2">
-              <span className="text-xs font-semibold text-text-muted">Câu trả lời của bạn: </span>
-              <QuizReviewAnswer ans={ans} />
-            </div>
-
-            {/* Correct answer (for single_choice) */}
-            {ans.question.type === "single_choice" &&
-              ans.question.correctIndex !== null && (
-              <div className="mb-1">
-                <span className="text-xs font-semibold text-text-muted">Đáp án đúng: </span>
-                <span className="inline-flex flex-wrap items-baseline gap-1 text-sm font-medium text-success">
-                  <span>{String.fromCharCode(65 + ans.question.correctIndex)}.</span>
+      {compoundSegments(
+        answers.map((_, i) => ({ header: null, indices: [i] })),
+        answers,
+        (a) => a.compound,
+        (i) => quizNumber(answers, i),
+      ).map(({ indices, compound }) => {
+        const items = indices.map((idx) => {
+          const ans = answers[idx];
+          const isCorrect = isLightQuizAnswerCorrect(ans);
+          const isEssay = ans.question.type === "essay";
+          return (
+            <Fragment key={ans.questionId}>
+              {reviewMaterials[idx] && (
+                <SharedMaterialPanel
+                  header={reviewMaterials[idx]}
+                  gapNumbers={reviewGapNumbers}
+                />
+              )}
+              <div
+                className={cn(
+                  "rounded-xl border p-4",
+                  isCorrect
+                    ? "border-success/30 bg-success/5"
+                    : isEssay
+                      ? "border-border-default"
+                      : "border-error/30 bg-error/5",
+                )}
+              >
+                <div className="text-sm font-medium text-text-primary mb-2">
+                  <span className="text-primary mr-1">
+                    Câu {ans.label ?? idx + 1}.
+                  </span>
                   <MathContent
                     content={
-                      (ans.question.options ?? [])[ans.question.correctIndex] ?? ""
+                      ans.question.type === "fill_blank"
+                        ? numberBlanks(ans.question.content)
+                        : ans.question.content
                     }
-                    className="inline text-sm text-success [&_.katex]:text-success"
+                    className="inline [&>p:first-child]:inline"
                   />
-                </span>
-              </div>
-            )}
+                </div>
+                {ans.question.audioUrl ? (
+                  <div className="mb-2">
+                    <QuestionAudio url={ans.question.audioUrl} />
+                  </div>
+                ) : null}
 
-            {/* Explanation */}
-            {ans.question.explanation && (
-              <div className="mt-2 rounded-lg bg-bg-secondary/50 p-2.5">
-                <span className="text-xs font-semibold text-text-muted">Giải thích: </span>
-                <MathContent
-                  content={ans.question.explanation}
-                  className="text-xs text-text-secondary"
-                />
-              </div>
-            )}
+                {/* Student answer */}
+                <div className="mb-2">
+                  <span className="text-xs font-semibold text-text-muted">
+                    Câu trả lời của bạn:{" "}
+                  </span>
+                  <QuizReviewAnswer ans={ans} />
+                </div>
 
-            {/* Answer guide for essay */}
-            {isEssay && ans.question.answerGuide && (
-              <div className="mt-2 rounded-lg bg-bg-secondary/50 p-2.5">
-                <span className="text-xs font-semibold text-text-muted">Hướng dẫn: </span>
-                <MathContent
-                  content={ans.question.answerGuide}
-                  className="text-xs text-text-secondary"
-                />
+                {/* Correct answer (for single_choice) */}
+                {ans.question.type === "single_choice" &&
+                  ans.question.correctIndex !== null && (
+                    <div className="mb-1">
+                      <span className="text-xs font-semibold text-text-muted">
+                        Đáp án đúng:{" "}
+                      </span>
+                      <span className="inline-flex flex-wrap items-baseline gap-1 text-sm font-medium text-success">
+                        <span>
+                          {String.fromCharCode(65 + ans.question.correctIndex)}.
+                        </span>
+                        <MathContent
+                          content={
+                            (ans.question.options ?? [])[
+                              ans.question.correctIndex
+                            ] ?? ""
+                          }
+                          className="inline text-sm text-success [&_.katex]:text-success"
+                        />
+                      </span>
+                    </div>
+                  )}
+
+                {/* Explanation */}
+                {ans.question.explanation && (
+                  <div className="mt-2 rounded-lg bg-bg-secondary/50 p-2.5">
+                    <span className="text-xs font-semibold text-text-muted">
+                      Giải thích:{" "}
+                    </span>
+                    <MathContent
+                      content={ans.question.explanation}
+                      className="text-xs text-text-secondary"
+                    />
+                  </div>
+                )}
+
+                {/* Answer guide for essay */}
+                {isEssay && ans.question.answerGuide && (
+                  <div className="mt-2 rounded-lg bg-bg-secondary/50 p-2.5">
+                    <span className="text-xs font-semibold text-text-muted">
+                      Hướng dẫn:{" "}
+                    </span>
+                    <MathContent
+                      content={ans.question.answerGuide}
+                      className="text-xs text-text-secondary"
+                    />
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          </Fragment>
+            </Fragment>
+          );
+        });
+        const key = answers[indices[0]].questionId;
+        return compound ? (
+          <CompoundBlock key={key} {...compound}>
+            {items}
+          </CompoundBlock>
+        ) : (
+          <Fragment key={key}>{items}</Fragment>
         );
       })}
     </div>
@@ -756,8 +821,10 @@ function QuizReviewAnswer({ ans }: { ans: LessonQuizAnswer }) {
           <FillBlankInputs
             name={`quiz-review-${ans.questionId}`}
             count={ans.question.blankAnswerKey?.length ?? 0}
+            choices={ans.question.blankChoices}
             answers={ans.blankAnswers}
             answerKey={ans.question.blankAnswerKey}
+            explanations={ans.question.blankExplanations}
             disabled
             reveal
             onChange={() => {}}

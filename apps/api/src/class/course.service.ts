@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AttendanceStatus,
@@ -13,6 +14,13 @@ import {
 import { assertCanEnableOneTimeCourse } from 'src/common/class-pricing-mode.util';
 import { lockOneTimePackagesForActiveStudents } from 'src/common/one-time-package-lock';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { UniojStudentSyncService } from 'src/unioj-student-sync/unioj-student-sync.service';
+import { MoodleStudentSyncService } from 'src/moodle-student-sync/moodle-student-sync.service';
+import {
+  MOODLE_COURSE_URL_RULE,
+  MOODLE_MAX_COURSES_PER_COURSE,
+  normalizeMoodleCourseUrls,
+} from 'src/moodle-student-sync/moodle-student-sync.events';
 import { getPreferredUserFullName } from 'src/common/user-name.util';
 import {
   AssignCourseLessonPlanMembersDto,
@@ -60,11 +68,22 @@ function toLessonPlanMember(member: LessonPlanMemberRow) {
   };
 }
 
+/** So hai danh sách link không kể thứ tự. */
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sorted = [...b].sort();
+  return [...a].sort().every((value, index) => value === sorted[index]);
+}
+
 @Injectable()
 export class CourseService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly courseAccess: CourseAccessService,
+    @Optional()
+    private readonly uniojStudentSync?: UniojStudentSyncService,
+    @Optional()
+    private readonly moodleStudentSync?: MoodleStudentSyncService,
   ) {}
 
   /**
@@ -127,12 +146,17 @@ export class CourseService {
     if (dto.is_one_time) {
       this.assertCanChangeSaleMode(actor);
     }
+    if (dto.unioj_linked === false) {
+      this.assertCanChangeUniojLink(actor);
+    }
     return this.prisma.course.create({
       data: {
         name: dto.name,
         defaultDurationDays: dto.default_duration_days ?? null,
         sortOrder: dto.sort_order ?? 0,
         isOneTime: dto.is_one_time ?? false,
+        recordSessions: dto.record_sessions ?? false,
+        uniojLinked: dto.unioj_linked ?? true,
         ...(creatorStaffId
           ? { lessonPlanMembers: { create: { staffId: creatorStaffId } } }
           : {}),
@@ -151,6 +175,22 @@ export class CourseService {
       dto.is_one_time !== undefined && dto.is_one_time !== existing.isOneTime;
     if (saleModeChanged) {
       this.assertCanChangeSaleMode(actor);
+    }
+    const uniojLinkChanged =
+      dto.unioj_linked !== undefined &&
+      dto.unioj_linked !== existing.uniojLinked;
+    if (uniojLinkChanged) {
+      this.assertCanChangeUniojLink(actor);
+    }
+    const nextMoodleCourseUrls =
+      dto.moodle_course_urls !== undefined
+        ? this.normalizeMoodleCourseUrlsOrThrow(dto.moodle_course_urls)
+        : null;
+    const moodleLinkChanged =
+      nextMoodleCourseUrls !== null &&
+      !sameStringList(nextMoodleCourseUrls, existing.moodleCourseUrls);
+    if (moodleLinkChanged) {
+      this.assertCanChangeMoodleLink(actor);
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -206,8 +246,22 @@ export class CourseService {
             : {}),
           ...(dto.is_active !== undefined ? { isActive: dto.is_active } : {}),
           ...(saleModeChanged ? { isOneTime: dto.is_one_time } : {}),
+          ...(dto.record_sessions !== undefined
+            ? { recordSessions: dto.record_sessions }
+            : {}),
+          ...(uniojLinkChanged ? { uniojLinked: dto.unioj_linked } : {}),
+          ...(moodleLinkChanged
+            ? { moodleCourseUrls: nextMoodleCourseUrls }
+            : {}),
         },
       });
+
+      if (uniojLinkChanged) {
+        await this.enqueueUniojAccessForCourse(tx, id);
+      }
+      if (moodleLinkChanged) {
+        await this.enqueueMoodleAccessForCourse(tx, id);
+      }
 
       // Chế độ lớp đi theo khoá. Tắt bán một lần đưa lớp về theo buổi, không
       // tính lại buổi nào (khoản đã thu giữ nguyên).
@@ -249,6 +303,87 @@ export class CourseService {
 
       return updated;
     });
+  }
+
+  /**
+   * Instance IT: khoá bật/tắt Liên kết OJ → ghi lệnh đồng bộ quyền UNIOJ cho mọi học sinh
+   * đang học một lớp của khoá. Gọi trong transaction, sau khi đã đổi cờ.
+   */
+  private async enqueueUniojAccessForCourse(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+  ): Promise<void> {
+    if (!this.uniojStudentSync?.enabled) return;
+    const rows = await tx.studentClass.findMany({
+      where: {
+        class: { courseId },
+        OR: [{ status: null }, { status: StudentClassStatus.active }],
+      },
+      select: { studentId: true },
+    });
+    await this.uniojStudentSync.enqueueAccessSync(
+      tx,
+      rows.map((row) => row.studentId),
+    );
+  }
+
+  /** Liên kết OJ quyết định quyền OJ của cả khoá: chỉ admin, không cho trưởng ban Chuyên môn. */
+  /**
+   * Khoá đổi Liên kết Moodle → ghi lệnh quyền Moodle cho mọi học sinh đang học một lớp của khoá
+   * (học sinh chưa có Tài khoản Moodle tự bị bỏ qua). Gọi trong transaction, sau khi đã đổi.
+   */
+  private async enqueueMoodleAccessForCourse(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+  ): Promise<void> {
+    if (!this.moodleStudentSync?.enabled) return;
+    const rows = await tx.studentClass.findMany({
+      where: {
+        class: { courseId },
+        OR: [{ status: null }, { status: StudentClassStatus.active }],
+      },
+      select: { studentId: true },
+    });
+    await this.moodleStudentSync.enqueueAccessSync(
+      tx,
+      rows.map((row) => row.studentId),
+    );
+  }
+
+  /** Trim / bỏ trùng / kiểm tra dạng link; công tắc Moodle tắt → 400. */
+  private normalizeMoodleCourseUrlsOrThrow(raw: string[]): string[] {
+    if (!this.moodleStudentSync?.enabled) {
+      throw new BadRequestException(
+        'Đồng bộ Moodle đang tắt, chưa đổi được Liên kết Moodle của khoá.',
+      );
+    }
+    const { urls, invalid } = normalizeMoodleCourseUrls(raw);
+    if (invalid.length > 0) {
+      throw new BadRequestException(
+        `Link khoá Moodle không hợp lệ: ${invalid.slice(0, 3).join(', ')}. ${MOODLE_COURSE_URL_RULE}`,
+      );
+    }
+    if (urls.length > MOODLE_MAX_COURSES_PER_COURSE) {
+      throw new BadRequestException(
+        `Một khoá học liên kết tối đa ${MOODLE_MAX_COURSES_PER_COURSE} khoá Moodle.`,
+      );
+    }
+    return urls;
+  }
+
+  /** Liên kết Moodle quyết định quyền Moodle của cả khoá: chỉ admin. */
+  private assertCanChangeMoodleLink(actor: CourseActor) {
+    if (!this.courseAccess.isManager(actor)) {
+      throw new ForbiddenException(
+        'Chỉ admin được đổi Liên kết Moodle của khoá.',
+      );
+    }
+  }
+
+  private assertCanChangeUniojLink(actor: CourseActor) {
+    if (!this.courseAccess.isManager(actor)) {
+      throw new ForbiddenException('Chỉ admin được đổi Liên kết OJ của khoá.');
+    }
   }
 
   /** Bán một lần đụng tới học phí: chỉ admin, không cho trưởng ban Chuyên môn. */

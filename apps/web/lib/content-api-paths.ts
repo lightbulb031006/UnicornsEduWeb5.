@@ -45,6 +45,8 @@ export const contentApiPaths = {
 
   lessonQuestionsSummary: (lessonId: string) =>
     `/lessons/${enc(lessonId)}/questions/summary`,
+  lessonQuestionsScoring: (lessonId: string) =>
+    `/lessons/${enc(lessonId)}/questions/scoring`,
 
   lessonQuestionsIsAssigned: (lessonId: string) =>
     `/lessons/${enc(lessonId)}/questions/is-assigned`,
@@ -59,6 +61,14 @@ export const contentApiPaths = {
 
   lessonQuizSet: (lessonId: string, setId: string) =>
     `/lessons/${enc(lessonId)}/quizzes/sets/${enc(setId)}`,
+
+  lessonCompounds: (lessonId: string) =>
+    `/lessons/${enc(lessonId)}/compound-questions`,
+
+  lessonCompound: (lessonId: string, compoundId: string) =>
+    `/lessons/${enc(lessonId)}/compound-questions/${enc(compoundId)}`,
+
+  lessonLayout: (lessonId: string) => `/lessons/${enc(lessonId)}/layout`,
 
   studentClassLesson: (classId: string, lessonId: string) =>
     `/users/me/student-classes/${enc(classId)}/lessons/${enc(lessonId)}`,

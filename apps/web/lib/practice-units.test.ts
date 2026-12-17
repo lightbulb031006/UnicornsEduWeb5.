@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { moveUnit, practiceUnits, segmentsByUnit } from "./practice-units";
+import {
+  compoundNumbers,
+  layoutItems,
+  layoutLabels,
+  layoutUnits,
+  moveIntoCompound,
+  moveOutOfCompound,
+  moveUnit,
+  practiceUnits,
+  segmentsByUnit,
+  swapChildren,
+  swapUnits,
+} from "./practice-units";
 
 const link = (
   id: string,
@@ -66,5 +78,81 @@ describe("segmentsByUnit", () => {
 
   it("danh sách rỗng → không đoạn nào", () => {
     expect(segmentsByUnit([], () => 0)).toEqual([]);
+  });
+});
+
+describe("bố cục câu lớn", () => {
+  const row = (
+    id: string,
+    order: number | null,
+    compoundId: string | null = null,
+    setId: string | null = null,
+    setPosition: number | null = null,
+  ) => ({
+    id,
+    questionId: `q-${id}`,
+    order,
+    compoundId,
+    question: { sharedMaterialId: setId, setPosition },
+  });
+  const links = [
+    row("a", 0),
+    row("k2", 1, "K"),
+    row("k1", 0, "K"),
+    row("s2", 3, null, "S", 2),
+    row("s1", 4, null, "S", 1),
+    row("b", 5),
+  ];
+  const compounds = [
+    { id: "K", order: 2 },
+    { id: "E", order: 9 },
+  ];
+
+  it("xếp câu lẻ, câu lớn, bộ theo order; ý theo order riêng; nhãn n.k", () => {
+    const units = layoutUnits(links, compounds);
+    expect(units.map((u) => u.kind)).toEqual([
+      "single",
+      "compound",
+      "set",
+      "single",
+      "compound",
+    ]);
+    expect(units[1].links.map((l) => l.id)).toEqual(["k1", "k2"]);
+    expect(units[2].links.map((l) => l.id)).toEqual(["s1", "s2"]);
+    expect(Object.fromEntries(layoutLabels(units))).toEqual({
+      a: "1",
+      k1: "2.1",
+      k2: "2.2",
+      s1: "3",
+      s2: "4",
+      b: "5",
+    });
+    expect(Object.fromEntries(compoundNumbers(units))).toEqual({ K: 2, E: 6 });
+    expect(layoutItems(units)).toEqual([
+      { questionId: "q-a" },
+      { compoundId: "K", questionIds: ["q-k1", "q-k2"] },
+      { questionId: "q-s1" },
+      { questionId: "q-s2" },
+      { questionId: "q-b" },
+      { compoundId: "E", questionIds: [] },
+    ]);
+  });
+
+  it("đưa ý ra ngoài / vào câu lớn, đổi chỗ ý", () => {
+    const units = layoutUnits(links, compounds);
+    const out = moveOutOfCompound(units, "k1");
+    expect(layoutItems(out).slice(0, 3)).toEqual([
+      { questionId: "q-a" },
+      { compoundId: "K", questionIds: ["q-k2"] },
+      { questionId: "q-k1" },
+    ]);
+    const into = moveIntoCompound(units, "b", "E");
+    expect(layoutItems(into).at(-1)).toEqual({
+      compoundId: "E",
+      questionIds: ["q-b"],
+    });
+    const swapped = swapChildren(units, 1, 0, 1);
+    expect(swapped[1].links.map((l) => l.id)).toEqual(["k2", "k1"]);
+    expect(swapUnits(units, 0, 1)[0].kind).toBe("compound");
   });
 });

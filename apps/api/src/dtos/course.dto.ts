@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsInt,
@@ -48,6 +49,24 @@ export class CreateCourseDto {
   @IsOptional()
   @IsBoolean()
   is_one_time?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Ghi hình buổi học: bật thì link YouTube recording của buổi thuộc khoá được gửi sang worker lưu Video bảo vệ (R2) và học sinh xem qua player bảo vệ. Tắt thì link vẫn lưu ở buổi nhưng không gửi worker, học sinh không thấy recording.',
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  record_sessions?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Instance IT — Liên kết OJ của khoá (mặc định true). Tắt (vd khoá THPTQG) thì mọi lớp của khoá không gán role unistudent, không thêm vào lớp OJ; Liên kết OJ từng lớp bị bỏ qua. Chỉ admin đổi được; đổi xong đồng bộ lại quyền UNIOJ của học sinh trong khoá.',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  unioj_linked?: boolean;
 }
 
 export class UpdateCourseDto {
@@ -92,6 +111,36 @@ export class UpdateCourseDto {
   @IsOptional()
   @IsBoolean()
   is_one_time?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Ghi hình buổi học: bật thì link YouTube recording của buổi thuộc khoá được gửi sang worker lưu Video bảo vệ (R2) và học sinh xem qua player bảo vệ. Tắt thì link vẫn lưu ở buổi nhưng không gửi worker, học sinh không thấy recording.',
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  record_sessions?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Instance IT — Liên kết OJ của khoá (mặc định true). Tắt (vd khoá THPTQG) thì mọi lớp của khoá không gán role unistudent, không thêm vào lớp OJ; Liên kết OJ từng lớp bị bỏ qua. Chỉ admin đổi được; đổi xong đồng bộ lại quyền UNIOJ của học sinh trong khoá.',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  unioj_linked?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Instance IT — Liên kết Moodle của khoá: danh sách link khoá Moodle THPTQG (`…/course/view.php?id=N`, N ≥ 2, tối đa 20 sau khi bỏ trùng). Học sinh đang học một lớp của khoá được vào các khoá Moodle này. Gửi cả danh sách, `[]` để xoá. Chỉ admin; công tắc MOODLE_STUDENT_SYNC_ENABLED tắt → 400. Đổi xong đồng bộ lại quyền Moodle của học sinh trong khoá.',
+    example: ['https://tinthpt.uniedu.vn/course/view.php?id=2'],
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  moodle_course_urls?: string[];
 }
 
 export class CreateCourseDifficultyLevelDto {

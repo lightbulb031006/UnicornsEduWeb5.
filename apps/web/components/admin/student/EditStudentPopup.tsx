@@ -6,13 +6,17 @@ import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } fro
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { DateInput } from "@/components/ui/DateInput";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import UpgradedSelect from "@/components/ui/UpgradedSelect";
 import AchievementListEditor from "@/components/shared/achievement/AchievementListEditor";
 import StudentGalleryEditor from "@/components/shared/student-gallery/StudentGalleryEditor";
 import { CustomerSourceFields } from "@/components/admin/student/CustomerSourceFields";
 import {
   STUDENT_DROP_OUT_REASON_MAX_LENGTH,
+  STUDENT_LIFECYCLE_OPTIONS,
+  type StudentLifecycle,
   type StudentCustomerSource,
+  type StudentLearningStage,
   type StudentDetail,
   type StudentExamScheduleItem,
   type StudentGender,
@@ -24,6 +28,8 @@ import * as studentApi from "@/lib/apis/student.api";
 import { createClientId } from "@/lib/client-id";
 import { invalidateCalendarScopedQueries } from "@/lib/query-invalidation";
 import { runBackgroundSave } from "@/lib/mutation-feedback";
+import { useAppConfig } from "@/lib/hooks/useAppConfig";
+import { fromStudentLifecycle, toStudentLifecycle } from "@/lib/student-lifecycle";
 import {
   isMarkingStudentInactive,
   validateStudentDropOutReason,
@@ -163,6 +169,7 @@ export default function EditStudentPopup({
   canEditAchievementsAndGallery = true,
 }: Props) {
   const queryClient = useQueryClient();
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const customerCareSearchRef = useRef<HTMLDivElement>(null);
   const scrollableRef = useRef<HTMLFormElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -185,6 +192,19 @@ export default function EditStudentPopup({
   const currentStatus: StudentStatus = student.status ?? "active";
   const markingInactive = isMarkingStudentInactive(currentStatus, status);
   const [goal, setGoal] = useState(student.goal ?? "");
+  // Instance IT: giai đoạn học (quyền UNIOJ). Hồ sơ cũ không có → Học chính thức.
+  const { data: appConfig } = useAppConfig();
+  const showLearningStage = appConfig?.profile === "it";
+  const savedLearningStage: StudentLearningStage = student.learningStage ?? "official";
+  const [learningStage, setLearningStage] = useState<StudentLearningStage>(savedLearningStage);
+  // Instance IT gộp «Trạng thái» + «Giai đoạn học» thành một ô: Test → Thử → Chính thức → Nghỉ.
+  // Chọn Nghỉ giữ giai đoạn đã lưu (không gửi learning_stage); lưu xuống vẫn là 2 field.
+  const lifecycle = toStudentLifecycle(status, learningStage);
+  const setLifecycle = (next: StudentLifecycle) => {
+    const mapped = fromStudentLifecycle(next, savedLearningStage);
+    setStatus(mapped.status);
+    setLearningStage(mapped.learningStage);
+  };
   const [customerSource, setCustomerSource] = useState<StudentCustomerSource | "">(
     student.customerSource ?? "",
   );
@@ -280,7 +300,7 @@ export default function EditStudentPopup({
     setDropdownRect(null);
   };
 
-  const handleSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const trimmedName = fullName.trim();
@@ -360,9 +380,13 @@ export default function EditStudentPopup({
 
     if (
       markingInactive &&
-      !window.confirm(
-        "Chuyển học sinh sang Nghỉ học? Học sinh sẽ được gỡ khỏi các roster lớp đang active, nhưng lịch sử học tập và tài chính vẫn được giữ.",
-      )
+      !(await confirm({
+        title: "Chuyển học sinh sang Nghỉ học?",
+        description:
+          "Học sinh sẽ được gỡ khỏi các roster lớp đang active, nhưng lịch sử học tập và tài chính vẫn được giữ.",
+        confirmLabel: "Chuyển sang Nghỉ học",
+        variant: "destructive",
+      }))
     ) {
       return;
     }
@@ -395,6 +419,9 @@ export default function EditStudentPopup({
           drop_out_date: dropOutDate.trim() || undefined,
           ...(editingDropOutReason ? { drop_out_reason: trimmedDropOutReason } : {}),
           ...(customerSource ? { customer_source: customerSource } : {}),
+          ...(showLearningStage && learningStage !== savedLearningStage
+            ? { learning_stage: learningStage }
+            : {}),
           ...(canManageCustomerCareAssignment
             ? {
                 customer_care_staff_id: selectedCustomerCare?.id ?? null,
@@ -444,6 +471,7 @@ export default function EditStudentPopup({
 
   return (
     <>
+      {confirmDialog}
       <div className="fixed inset-0 z-40 bg-bg-primary/75 backdrop-blur-[1px]" aria-hidden onClick={onClose} />
       <div
         role="dialog"
@@ -606,16 +634,29 @@ export default function EditStudentPopup({
                   />
                 </label>
 
-                <label className="flex flex-col gap-1 text-sm text-text-secondary">
-                  <span>Trạng thái</span>
-                  <UpgradedSelect
-                    name="student-status"
-                    value={status}
-                    onValueChange={(nextValue) => setStatus(nextValue as StudentStatus)}
-                    options={STATUS_OPTIONS}
-                    buttonClassName="rounded-md border border-border-default bg-bg-surface px-3 py-2.5 text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-                  />
-                </label>
+                {showLearningStage ? (
+                  <label className="flex flex-col gap-1 text-sm text-text-secondary">
+                    <span>Trạng thái</span>
+                    <UpgradedSelect
+                      name="student-lifecycle"
+                      value={lifecycle}
+                      onValueChange={(nextValue) => setLifecycle(nextValue as StudentLifecycle)}
+                      options={STUDENT_LIFECYCLE_OPTIONS}
+                      buttonClassName="rounded-md border border-border-default bg-bg-surface px-3 py-2.5 text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                    />
+                  </label>
+                ) : (
+                  <label className="flex flex-col gap-1 text-sm text-text-secondary">
+                    <span>Trạng thái</span>
+                    <UpgradedSelect
+                      name="student-status"
+                      value={status}
+                      onValueChange={(nextValue) => setStatus(nextValue as StudentStatus)}
+                      options={STATUS_OPTIONS}
+                      buttonClassName="rounded-md border border-border-default bg-bg-surface px-3 py-2.5 text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                    />
+                  </label>
+                )}
 
                 {markingInactive ? (
                   <StudentReasonField

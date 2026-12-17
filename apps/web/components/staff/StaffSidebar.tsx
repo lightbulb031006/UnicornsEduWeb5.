@@ -133,16 +133,19 @@ const DEFAULT_MENU_ITEMS: MenuItem[] = [
         pathname === "/staff/classes" || pathname.startsWith("/staff/classes/"),
       // #277: Trưởng ban Đào tạo thấy mọi lớp, không cần đang quản lý lớp nào.
       // #272: Trưởng phòng Sale & CSKH xem mọi lớp.
+      // 08/12/2026: CSKH xem lớp có học sinh mình chăm sóc.
       isVisible: ({
         isAccountant,
         isAssistant,
         isTraining,
         isTrainingHead,
         hasManagedClasses,
+        canAccessCustomerCareSelf,
       }) =>
         isAccountant ||
         isAssistant ||
         isTrainingHead ||
+        canAccessCustomerCareSelf ||
         (isTraining && hasManagedClasses),
     },
     {
@@ -211,6 +214,17 @@ const DEFAULT_MENU_ITEMS: MenuItem[] = [
       isActive: (pathname) => pathname.startsWith("/staff/surveys"),
       isVisible: ({ canAccessSurveys }) => canAccessSurveys,
     },
+    {
+      href: "/staff/survey-deadline-extensions",
+      label: "Yêu cầu dời báo cáo",
+      icon: <IconSurveys />,
+      isActive: (pathname) =>
+        pathname.startsWith("/staff/survey-deadline-extensions"),
+      isVisible: ({ isTraining, isTrainingHead, hasManagedClasses }) =>
+        isTrainingHead || (isTraining && hasManagedClasses),
+    },
+    // "Báo cáo tiến độ" (/staff/lesson-task-progress-reports) tạm ẩn khỏi sidebar:
+    // flow chưa hoàn thiện (nhân sự giáo án HSG chưa nộp được báo cáo). Route vẫn giữ.
     {
       href: "/staff/notification/manage",
       label: "Soạn thông báo",

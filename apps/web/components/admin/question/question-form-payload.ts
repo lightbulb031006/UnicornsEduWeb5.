@@ -7,8 +7,16 @@ import {
   countBlanks,
   ORDERING_MAX_CARDS,
   ORDERING_MIN_CARDS,
+  MIN_CHOICES_PER_BLANK,
+  MAX_CHOICES_PER_BLANK,
 } from "@/dtos/question.dto";
-import { resizeBlankKey } from "@/lib/fill-blank";
+import {
+  blankChoiceSlotsOf,
+  resizeBlankChoices,
+  resizeBlankExplanations,
+  resizeBlankKey,
+} from "@/lib/fill-blank";
+import { CONTENT_LIMITS } from "@/dtos/content-limits";
 import { assertNever } from "@/lib/assert-never";
 import type { QuestionFormInitial } from "@/dtos/question.dto";
 import type { QuestionFormValue } from "@/components/admin/question/QuestionFormFields";
@@ -24,10 +32,29 @@ export type QuestionFormPayload = {
   explanation?: string;
   answerGuide?: string;
   skills?: QuestionSkillDto[];
-  essayInputSize?: EssayInputSizeDto;
+  /** Luôn gửi null khi có `essayMaxChars` — đổi câu cũ "ô ngắn" sang ô nhiều dòng. */
+  essayInputSize?: EssayInputSizeDto | null;
+  essayMaxChars?: number | null;
   tfLabelStyle?: TrueFalseLabelStyleDto;
   blankAnswerKey?: string[][];
+  /** Câu điền ô trống: phương án từng ô; null = tự gõ (gửi null để bỏ trắc nghiệm khi sửa). */
+  blankChoices?: string[][] | null;
+  /** Câu điền ô trống: giải thích từng ô; null = không có (gửi null để xoá khi sửa). */
+  blankExplanations?: string[] | null;
 };
+
+/**
+ * Phương án trắc nghiệm là rich text (HTML), thẻ Câu sắp xếp là chữ thuần
+ * (chấm theo chữ). Hai loại dùng chung `form.options` — đổi sang Sắp xếp thì
+ * bỏ định dạng, giữ chữ; ô chưa từng là HTML giữ nguyên (kể cả khoảng trắng).
+ */
+export function optionsAsPlainText(options: string[]): string[] {
+  return options.map((option) => {
+    if (!/<[a-z][^>]*>/i.test(option)) return option;
+    const doc = new DOMParser().parseFromString(option, "text/html");
+    return (doc.body.textContent ?? "").replace(/ /g, " ").trim();
+  });
+}
 
 function isBlankHtml(html: string): boolean {
   if (/data-latex=|<img|<table|<pre/i.test(html)) return false;
@@ -47,15 +74,17 @@ export function questionFormToPayload(
   form: QuestionFormValue,
   {
     requireSkills = false,
-    essayInputSizes = false,
+    essayMaxChars = false,
   }: {
     requireSkills?: boolean;
-    essayInputSizes?: boolean;
+    /** Hồ sơ có giới hạn ký tự câu tự luận (JP). */
+    essayMaxChars?: boolean;
   } = {},
 ): PayloadResult {
-  if (!form.moduleId || !form.difficultyLevelId || isBlankHtml(form.content)) {
-    return { error: "Điền chuyên đề, mức khó và nội dung câu hỏi" };
-  }
+  // Báo đúng trường thiếu — thông báo gộp trước đây khiến người soạn phải đoán.
+  if (!form.moduleId) return { error: "Chọn chuyên đề" };
+  if (!form.difficultyLevelId) return { error: "Chọn độ khó" };
+  if (isBlankHtml(form.content)) return { error: "Nhập nội dung câu hỏi" };
   // Hồ sơ JP: bắt buộc ≥1 kỹ năng (câu cũ chưa có thì bị đòi lúc sửa).
   if (requireSkills && form.skills.length === 0) {
     return { error: "Chọn ít nhất một kỹ năng" };
@@ -90,15 +119,7 @@ export function questionFormToPayload(
     case QuestionTypeDto.ordering:
       return orderingPayload(base, form);
     case QuestionTypeDto.essay:
-      return {
-        payload: {
-          ...base,
-          answerGuide: isBlankHtml(form.answerGuide)
-            ? undefined
-            : form.answerGuide.trim(),
-          ...(essayInputSizes && { essayInputSize: form.essayInputSize }),
-        },
-      };
+      return essayPayload(base, form, essayMaxChars);
     default:
       return assertNever(form.type, "question type");
   }
@@ -120,7 +141,8 @@ function singleChoicePayload(
   form: QuestionFormValue,
 ): PayloadResult {
   const options = form.options.map((o) => o.trim());
-  if (options.some((o) => !o)) {
+  // Ô rich text rỗng vẫn có `<p></p>` — chỉ tính chữ / công thức / ảnh.
+  if (options.some(isBlankHtml)) {
     return { error: "Phương án không được để trống" };
   }
   if (options.length < 2 || options.length > 6) {
@@ -156,6 +178,7 @@ function fillBlankPayload(
   if (count === 0) {
     return { error: "Chèn ít nhất một ô trống [[___]] vào đề" };
   }
+  if (form.blankMode === "choice") return blankChoicePayload(base, form, count);
   // Bỏ ô đáp án để trống; ô nào không còn đáp án thì báo.
   const blankAnswerKey = resizeBlankKey(form.blankAnswerKey, count).map(
     (answers) => answers.map((a) => a.trim()).filter(Boolean),
@@ -164,7 +187,75 @@ function fillBlankPayload(
   if (missing >= 0) {
     return { error: `Ô ${missing + 1} cần ít nhất một đáp án` };
   }
-  return { payload: { ...base, blankAnswerKey } };
+  return {
+    payload: {
+      ...base,
+      blankAnswerKey,
+      blankChoices: null,
+      blankExplanations: blankExplanationsPayload(form, count),
+    },
+  };
+}
+
+/**
+ * Ô trắc nghiệm: bỏ phương án để trống (ô 3 phương án cứ để trống ô thứ 4),
+ * mỗi ô 2–6 phương án không trùng, phải tick phương án đúng. Đáp án gửi API
+ * là chữ của phương án đúng.
+ */
+function blankChoicePayload(
+  base: PayloadBase,
+  form: QuestionFormValue,
+  count: number,
+): PayloadResult {
+  const blankChoices: string[][] = [];
+  const blankAnswerKey: string[][] = [];
+  for (const [i, slot] of resizeBlankChoices(
+    form.blankChoices,
+    count,
+  ).entries()) {
+    const label = `Ô ${i + 1}`;
+    const correct =
+      slot.correct === null ? "" : (slot.options[slot.correct] ?? "").trim();
+    const options = slot.options.map((o) => o.trim()).filter(Boolean);
+    if (
+      options.length < MIN_CHOICES_PER_BLANK ||
+      options.length > MAX_CHOICES_PER_BLANK
+    ) {
+      return {
+        error: `${label} cần ${MIN_CHOICES_PER_BLANK}–${MAX_CHOICES_PER_BLANK} phương án`,
+      };
+    }
+    if (new Set(options).size !== options.length) {
+      return { error: `${label} có phương án trùng nhau` };
+    }
+    if (!correct) {
+      return { error: `${label}: tick chọn phương án đúng` };
+    }
+    blankChoices.push(options);
+    blankAnswerKey.push([correct]);
+  }
+  return {
+    payload: {
+      ...base,
+      blankAnswerKey,
+      blankChoices,
+      blankExplanations: blankExplanationsPayload(form, count),
+    },
+  };
+}
+
+/**
+ * Giải thích từng ô (rich text): ô chỉ còn `<p></p>` / khoảng trắng → "";
+ * mọi ô trống → null.
+ */
+function blankExplanationsPayload(
+  form: QuestionFormValue,
+  count: number,
+): string[] | null {
+  const list = resizeBlankExplanations(form.blankExplanations, count).map(
+    (e) => (isBlankHtml(e) ? "" : e.trim()),
+  );
+  return list.some(Boolean) ? list : null;
 }
 
 function orderingPayload(
@@ -195,6 +286,8 @@ export function questionToFormParts(
     | "tfAnswerKey"
     | "tfLabelStyle"
     | "blankAnswerKey"
+    | "blankChoices"
+    | "blankExplanations"
   > | null,
 ): Pick<
   QuestionFormValue,
@@ -204,6 +297,9 @@ export function questionToFormParts(
   | "tfAnswerKey"
   | "tfLabelStyle"
   | "blankAnswerKey"
+  | "blankMode"
+  | "blankChoices"
+  | "blankExplanations"
 > {
   const isTf = question?.type === QuestionTypeDto.true_false_group;
   const isSingleTf = question?.type === QuestionTypeDto.true_false;
@@ -222,5 +318,35 @@ export function questionToFormParts(
           : [true, true, true, true],
     tfLabelStyle: question?.tfLabelStyle ?? DEFAULT_TRUE_FALSE_LABEL_STYLE,
     blankAnswerKey: question?.blankAnswerKey?.map((a) => [...a]) ?? [],
+    blankMode: question?.blankChoices?.length ? "choice" : "text",
+    blankChoices: blankChoiceSlotsOf(
+      question?.blankChoices,
+      question?.blankAnswerKey,
+    ),
+    blankExplanations: [...(question?.blankExplanations ?? [])],
+  };
+}
+
+function essayPayload(
+  base: PayloadBase,
+  form: QuestionFormValue,
+  withMaxChars: boolean,
+): PayloadResult {
+  const answerGuide = isBlankHtml(form.answerGuide)
+    ? undefined
+    : form.answerGuide.trim();
+  if (!withMaxChars) return { payload: { ...base, answerGuide } };
+  const raw = form.essayMaxChars.trim();
+  const max = raw === "" ? null : Number(raw);
+  if (
+    max !== null &&
+    (!Number.isInteger(max) || max < 1 || max > CONTENT_LIMITS.essayMaxChars)
+  ) {
+    return {
+      error: `Giới hạn ký tự phải là số nguyên 1–${CONTENT_LIMITS.essayMaxChars}, hoặc để trống`,
+    };
+  }
+  return {
+    payload: { ...base, answerGuide, essayMaxChars: max, essayInputSize: null },
   };
 }

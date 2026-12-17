@@ -47,11 +47,13 @@ import {
   assertSaleCsHeadCanEditAchievements,
   assertSaleCsHeadCanEditProfile,
   assertSaleCsHeadCanLockAccount,
+  assertSaleCsHeadCanManageBonuses,
   canSaleCsHeadChangeAccountHandle,
   canSaleCsHeadEditAchievements,
   canSaleCsHeadEditProfile,
   canSaleCsHeadEditRoles,
   canSaleCsHeadLockAccount,
+  canSaleCsHeadManageBonuses,
   planSaleCsHeadRoleChange,
 } from 'src/staff/sale-cs-head-role-policy';
 import { buildNameSearchWhere } from 'src/staff/staff-name-search';
@@ -301,6 +303,25 @@ export class SaleCsTeamService {
     );
   }
 
+  /**
+   * Trưởng phòng thêm/sửa/xoá thưởng/phạt: chỉ nhân sự dưới cấp (thành viên
+   * đội, không phải mình / Admin / trưởng). Trả staff id của target.
+   */
+  async assertCanManageBonuses(
+    viewer: SaleCsTeamViewer,
+    staffId: string,
+  ): Promise<string> {
+    const headStaffId = await this.resolveHead(viewer);
+    const target = await this.findTarget(staffId);
+    assertSaleCsHeadCanManageBonuses({
+      actorStaffId: headStaffId,
+      targetStaffId: target.id,
+      targetRoles: target.roles,
+      targetIsAdminAccount: target.user?.roleType === UserRole.admin,
+    });
+    return target.id;
+  }
+
   /** Trợ cấp sale của thành viên: học sinh, ghi chú, ngày — không select số tiền. */
   async listSaleAllowances(
     viewer: SaleCsTeamViewer,
@@ -336,7 +357,7 @@ export class SaleCsTeamService {
     }));
   }
 
-  /** Thưởng của thành viên, có số tiền (biên bản mục 9) — chỉ đọc. */
+  /** Thưởng của thành viên, có số tiền (biên bản mục 9). Ghi qua `assertCanManageBonuses`. */
   async listBonuses(
     viewer: SaleCsTeamViewer,
     staffId: string,
@@ -749,6 +770,7 @@ export class SaleCsTeamService {
         canLockAccount: user != null && canSaleCsHeadLockAccount(policyTarget),
         canEditProfile: canSaleCsHeadEditProfile(policyTarget),
         canEditAchievements: canSaleCsHeadEditAchievements(policyTarget),
+        canManageBonuses: canSaleCsHeadManageBonuses(policyTarget),
         canEditAccountHandle:
           user != null && canSaleCsHeadChangeAccountHandle(policyTarget),
       },

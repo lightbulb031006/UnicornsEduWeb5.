@@ -2664,6 +2664,13 @@ export class CalendarService {
   async createMakeupScheduleEvent(
     dto: CreateMakeupScheduleEventDto,
     actor?: ActionHistoryActor,
+    options: {
+      /**
+       * `false`: chỉ ghi DB, không tạo event Google Calendar / Meet (vd. buổi bù
+       * tạo kèm buổi học đã dạy). Mặc định `true`.
+       */
+      syncCalendar?: boolean;
+    } = {},
   ): Promise<{ success: boolean; data: MakeupScheduleEventDto }> {
     const classTeacher = await this.prisma.classTeacher.findUnique({
       where: {
@@ -2738,7 +2745,9 @@ export class CalendarService {
       },
     });
 
-    await this.syncMakeupScheduleEventWithCalendar(created.id);
+    if (options.syncCalendar !== false) {
+      await this.syncMakeupScheduleEventWithCalendar(created.id);
+    }
     const refreshed = await this.prisma.makeupScheduleEvent.findUniqueOrThrow({
       where: { id: created.id },
       include: {
@@ -2776,6 +2785,7 @@ export class CalendarService {
     classId: string,
     dto: Omit<CreateMakeupScheduleEventDto, 'classId'>,
     actor?: ActionHistoryActor,
+    options?: { syncCalendar?: boolean },
   ): Promise<{ success: boolean; data: MakeupScheduleEventDto }> {
     return this.createMakeupScheduleEvent(
       {
@@ -2783,6 +2793,7 @@ export class CalendarService {
         classId,
       },
       actor,
+      options,
     );
   }
 

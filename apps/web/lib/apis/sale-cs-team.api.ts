@@ -1,3 +1,4 @@
+import type { ManagedBonusPayload } from "@/dtos/bonus.dto";
 import type {
   SaleCsTeamAccountStatusResult,
   SaleCsTeamBonus,
@@ -77,6 +78,31 @@ export async function listSaleCsTeamBonuses(
     { params: month ? { month } : {} },
   );
   return response.data;
+}
+
+/** Thêm thưởng/phạt (chờ thanh toán) cho nhân sự dưới cấp. */
+export async function createSaleCsTeamBonus(
+  staffId: string,
+  payload: ManagedBonusPayload,
+): Promise<void> {
+  await api.post(`${memberPath(staffId)}/bonuses`, payload);
+}
+
+/** Sửa thưởng/phạt còn chờ thanh toán. */
+export async function updateSaleCsTeamBonus(
+  staffId: string,
+  bonusId: string,
+  payload: Partial<ManagedBonusPayload>,
+): Promise<void> {
+  await api.patch(`${`${memberPath(staffId)}/bonuses`}/${encodeURIComponent(bonusId)}`, payload);
+}
+
+/** Xoá thưởng/phạt còn chờ thanh toán. */
+export async function deleteSaleCsTeamBonus(
+  staffId: string,
+  bonusId: string,
+): Promise<void> {
+  await api.delete(`${`${memberPath(staffId)}/bonuses`}/${encodeURIComponent(bonusId)}`);
 }
 
 /** Bật/tắt role Sale / CSKH (trạng thái đích của 2 role này). */

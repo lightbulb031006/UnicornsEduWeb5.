@@ -25,6 +25,8 @@ import { NotificationController } from '../notification/notification.controller'
 import { QuestionController } from '../question/question.controller';
 import { RegulationController } from '../regulation/regulation.controller';
 import { SessionController } from '../session/session.controller';
+import { StudentAchievementController } from '../achievements/achievement.controller';
+import { StudentGalleryController } from '../student-gallery/student-gallery.controller';
 import { StaffController } from '../staff/staff.controller';
 import { StudentController } from '../student/student.controller';
 import { SurveysController } from '../class/surveys.controller';
@@ -145,6 +147,14 @@ const ASSISTANT_ADMIN_ROUTE_ALLOWLIST = [
   'StudentController.getStudentWalletHistory',
   'StudentController.getStudents',
   'StudentController.searchAssignableUsers',
+  // 16/11: bật/tắt «Email đã xác thực» của học sinh (Admin, Trưởng phòng Sale & CSKH, CSKH).
+  'StudentController.setStudentEmailVerified',
+  // 10/12/2026: ghép tài khoản UNIOJ có sẵn (Admin, Trưởng phòng Sale & CSKH, CSKH).
+  'StudentController.linkUniojAccount',
+  'StudentController.linkMoodleAccount',
+  'StudentController.createUniojAccount',
+  'StudentController.createMoodleAccount',
+  'StudentController.changeUniojAccount',
   'StudentController.updateStudent',
   'StudentController.updateStudentAccountBalance',
   'StudentController.updateStudentById',
@@ -169,6 +179,11 @@ const ASSISTANT_ADMIN_ROUTE_ALLOWLIST = [
   'StudentGalleryController.uploadImage',
   // Tạo tài khoản học sinh, đặt mật khẩu (service giới hạn đích là học sinh).
   'UserController.createStudentUser',
+  // 26/11: kiểm tra tên đăng nhập UNIOJ trên form tạo học sinh (cùng quyền).
+  'UniojStudentSyncController.checkUsername',
+  'UniojStudentSyncController.status',
+  'MoodleStudentSyncController.checkUsername',
+  'MoodleStudentSyncController.status',
   'UserController.setUserPassword',
   'UserController.setUserAccountHandle',
   // Đăng xuất thiết bị học sinh.
@@ -190,6 +205,16 @@ const ASSISTANT_ADMIN_ROUTE_ALLOWLIST = [
   // (chỉ tên, khoá học, sĩ số — service giới hạn trường).
   'ClassController.createClass',
   'ClassController.updateClassBasicInfo',
+  // Liên kết OJ của lớp (instance IT): cùng quyền Thông tin lớp.
+  'ClassController.updateClassUniojLink',
+  // Kết thúc lớp, Mở lại lớp (basic-info) và Lịch lớp: Admin + hai trưởng.
+  'ClassController.endClass',
+  'ClassController.updateClassSchedule',
+  'ClassController.resyncClassScheduleGoogleCalendar',
+  'ClassController.resyncClassMakeupGoogleCalendar',
+  'ClassController.createMakeupEventByClassId',
+  'ClassController.updateMakeupEventByClassId',
+  'ClassController.deleteMakeupEventByClassId',
   // Gửi thông báo.
   'NotificationController.createNotificationDraft',
   'NotificationController.deleteNotification',
@@ -251,6 +276,15 @@ const SALE_CS_HEAD_CLASS_ROUTES = [
   // #274: tạo lớp + sửa Thông tin lớp (trường giới hạn ở service).
   'createClass',
   'updateClassBasicInfo',
+  'updateClassUniojLink',
+  // Kết thúc lớp / Lịch lớp: Admin + hai trưởng.
+  'endClass',
+  'updateClassSchedule',
+  'resyncClassScheduleGoogleCalendar',
+  'resyncClassMakeupGoogleCalendar',
+  'createMakeupEventByClassId',
+  'updateMakeupEventByClassId',
+  'deleteMakeupEventByClassId',
 ] as const;
 
 /**
@@ -264,11 +298,39 @@ const TRAINING_HEAD_ADMIN_ROUTE_ALLOWLIST = [
   'ClassController.getStudentsByClassId',
   'ClassController.listMakeupEventsByClassId',
   'ClassController.updateClassBasicInfo',
+  // Liên kết OJ của lớp (instance IT): cùng quyền Thông tin lớp.
+  'ClassController.updateClassUniojLink',
+  // Kết thúc lớp, Mở lại lớp (basic-info) và Lịch lớp: Admin + hai trưởng.
+  'ClassController.endClass',
+  'ClassController.updateClassSchedule',
+  'ClassController.resyncClassScheduleGoogleCalendar',
+  'ClassController.resyncClassMakeupGoogleCalendar',
+  'ClassController.createMakeupEventByClassId',
+  'ClassController.updateMakeupEventByClassId',
+  'ClassController.deleteMakeupEventByClassId',
   'StaffController.searchStaffOptions',
   // 15/11: tạo nhân sự mới (như Trưởng phòng Sale & CSKH).
   'UserController.createStaffUser',
   // 15/11: xoá buổi chưa thanh toán / ghi cọc.
   'SessionController.deleteSession',
+  // 16/12/2026: nội dung lớp (tab Chuyên đề) — guard mở cho Ban Đào tạo,
+  // service `validateStaffClassAccess` chỉ cho Quản lý lớp của chính lớp đó.
+  'ClassContentController.create',
+  'ClassContentController.delete',
+  'ClassContentController.getTheoryProgress',
+  'ClassContentController.listCourseLessons',
+  'ClassContentController.listGroups',
+  'ClassContentController.listItems',
+  'ClassContentController.removalImpact',
+  'ClassContentController.remove',
+  'ClassContentController.reorder',
+  'ClassContentController.restore',
+  'ClassContentController.updateSchedule',
+  'ClassCourseModuleController.add',
+  'ClassCourseModuleController.list',
+  'ClassCourseModuleController.removalImpact',
+  'ClassCourseModuleController.remove',
+  'ClassCourseModuleController.reorder',
   // Có từ trước #274 (không đổi ở ticket này).
   'ClassTimelineController.list',
   'NotificationController.createNotificationDraft',
@@ -567,7 +629,7 @@ describe('Admin routes deny-by-default (#267)', () => {
       expect(allowed.sort()).toEqual(TRAINING_HEAD_ADMIN_ROUTE_ALLOWLIST);
     });
 
-    it.each(['createClass', 'updateClassBasicInfo'])(
+    it.each(['createClass', 'updateClassBasicInfo', 'updateClassUniojLink'])(
       'Admin, Trưởng ban Đào tạo, Trưởng phòng, kiêm hai role vào được %s',
       async (methodName) => {
         await expect(asAdmin(ClassController, methodName)).resolves.toBe(true);
@@ -591,7 +653,7 @@ describe('Admin routes deny-by-default (#267)', () => {
       ['Gia sư', [StaffRole.teacher]],
     ];
     describe.each(otherRoles)('%s', (_label, staffRoles) => {
-      it.each(['createClass', 'updateClassBasicInfo'])(
+      it.each(['createClass', 'updateClassBasicInfo', 'updateClassUniojLink'])(
         'bị 403 ở ClassController.%s',
         async (methodName) => {
           await expect(
@@ -601,15 +663,56 @@ describe('Admin routes deny-by-default (#267)', () => {
       );
     });
 
-    // Kết thúc / xoá lớp (và các đường đổi trạng thái khác): chỉ Admin.
+    // Xoá lớp, cách thu học phí, cho gia sư nghỉ: chỉ Admin.
     const adminOnlyClassLifecycle = [
-      'endClass',
       'deleteClass',
       'updateClass',
       'updateClassPricingMode',
-      'updateClassSchedule',
       'stopClassTeacher',
     ];
+
+    // Kết thúc lớp + Lịch lớp: Admin + hai role trưởng; role khác 403.
+    const headClassLifecycle = [
+      'endClass',
+      'updateClassSchedule',
+      'resyncClassScheduleGoogleCalendar',
+      'resyncClassMakeupGoogleCalendar',
+      'createMakeupEventByClassId',
+      'updateMakeupEventByClassId',
+      'deleteMakeupEventByClassId',
+    ];
+    it.each(headClassLifecycle)(
+      'Admin, Trưởng ban Đào tạo, Trưởng phòng, kiêm hai role vào được %s',
+      async (methodName) => {
+        await expect(asAdmin(ClassController, methodName)).resolves.toBe(true);
+        await expect(asAssistant(ClassController, methodName)).resolves.toBe(
+          true,
+        );
+        await expect(
+          asStaff(ClassController, methodName, trainingHead),
+        ).resolves.toBe(true);
+        await expect(
+          asStaff(ClassController, methodName, bothHeads),
+        ).resolves.toBe(true);
+      },
+    );
+    describe.each([
+      [
+        'Kế toán thu + chi',
+        [StaffRole.accountant_income, StaffRole.accountant_expense],
+      ],
+      ['Quản lý lớp / Đào tạo', [StaffRole.training]],
+      ['Trưởng ban Chuyên môn', [StaffRole.lesson_plan_head]],
+    ] as [string, StaffRole[]][])('%s', (_label, staffRoles) => {
+      it.each(headClassLifecycle)(
+        'bị 403 ở ClassController.%s',
+        async (methodName) => {
+          await expect(
+            asStaff(ClassController, methodName, staffRoles),
+          ).rejects.toBeInstanceOf(ForbiddenException);
+        },
+      );
+    });
     const nonAdminRoles: [string, StaffRole[]][] = [
       ['Trưởng ban Đào tạo', trainingHead],
       ['Trưởng phòng', [StaffRole.sale_customer_care_head]],
@@ -804,6 +907,62 @@ describe('Admin routes deny-by-default (#267)', () => {
           ).rejects.toBeInstanceOf(ForbiddenException);
         },
       );
+    });
+  });
+
+  describe('10/12/2026 CSKH không sửa lớp học sinh', () => {
+    it('CSKH vẫn bị 403 ở route sửa lớp đầy đủ', async () => {
+      await expect(
+        asStaff(StudentController, 'updateStudentClasses', [
+          StaffRole.customer_care,
+        ]),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('12/2026 CSKH xem + sửa Lịch thi / Thành tích / Feedback học sinh', () => {
+    const studentShowcaseRoutes: [ControllerClass, string][] = [
+      [StudentController, 'getStudentExamSchedules'],
+      [StudentController, 'updateStudentExamSchedules'],
+      ...[
+        'list',
+        'create',
+        'update',
+        'remove',
+        'reorder',
+        'uploadImage',
+        'deleteImage',
+      ].flatMap((methodName): [ControllerClass, string][] => [
+        [StudentAchievementController, methodName],
+        [StudentGalleryController, methodName],
+      ]),
+    ];
+
+    it.each(studentShowcaseRoutes)(
+      'CSKH vào được %p.%s (service giới hạn học sinh mình chăm sóc)',
+      async (controller, methodName) => {
+        await expect(
+          asStaff(controller, methodName, [StaffRole.customer_care]),
+        ).resolves.toBe(true);
+      },
+    );
+
+    it.each(studentShowcaseRoutes)(
+      'Trưởng phòng vẫn vào được %p.%s',
+      async (controller, methodName) => {
+        await expect(asAssistant(controller, methodName)).resolves.toBe(true);
+      },
+    );
+
+    it.each(
+      studentShowcaseRoutes.filter(
+        ([, methodName]) =>
+          methodName !== 'list' && methodName !== 'getStudentExamSchedules',
+      ),
+    )('Kế toán thu chỉ xem, bị 403 ở %p.%s', async (controller, methodName) => {
+      await expect(
+        asStaff(controller, methodName, [StaffRole.accountant_income]),
+      ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 

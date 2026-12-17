@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import {
   ApiBody,
@@ -24,6 +25,7 @@ import {
 } from 'src/auth/decorators/current-user.decorator';
 import { Roles } from 'src/auth/decorators/roles.decorator';
 import {
+  LessonScoringUpdateDto,
   QuestionLinkCreateDto,
   QuestionLinkUpdateDto,
   QuestionSetLinkCreateDto,
@@ -233,6 +235,38 @@ export class PracticeLessonQuestionController {
   })
   async getSummary(@Param('lessonId') lessonId: string) {
     return this.topicService.getQuestionLinkSummary(lessonId);
+  }
+
+  @Put('scoring')
+  @Roles(UserRole.admin)
+  @AllowStaffRolesOnAdminRoutes(
+    StaffRole.lesson_plan,
+    StaffRole.lesson_plan_head,
+    StaffRole.teacher,
+  )
+  @ApiOperation({
+    summary: 'Đặt tổng điểm + điểm từng câu của tiết thực hành (hồ sơ JP)',
+    description:
+      'Đơn vị 1/100 điểm. Σ score phải bằng totalPoints và đủ mọi câu của tiết. totalPoints null = tắt, quay về chia 100 theo trọng số. Không chấm lại lượt đã bắt đầu.',
+  })
+  @ApiParam({ name: 'lessonId', description: 'ID tiết thực hành' })
+  @ApiBody({ type: LessonScoringUpdateDto })
+  @ApiResponse({ status: 200, description: 'Tổng quan sau khi lưu.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Hồ sơ không hỗ trợ, thiếu câu, hoặc Σ điểm ≠ tổng.',
+  })
+  @ApiResponse({ status: 403, description: COURSE_CONTENT_FORBIDDEN })
+  async updateScoring(
+    @CurrentUser() user: JwtPayload,
+    @Param('lessonId') lessonId: string,
+    @Body() dto: LessonScoringUpdateDto,
+  ) {
+    return this.topicService.updateLessonScoring(lessonId, dto, {
+      userId: user.id,
+      userEmail: user.email,
+      roleType: user.roleType,
+    });
   }
 
   @Get('is-assigned')

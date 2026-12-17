@@ -1,28 +1,38 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
-import { Check, X } from "lucide-react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 
 import ClassTabList from "@/components/class-timeline/ClassTabList";
 import QuestionPreview from "@/components/admin/question/QuestionPreview";
-import MathRichTextEditor from "@/components/ui/MathRichTextEditor";
+import MathRichTextEditor, {
+  type MathRichTextEditorHandle,
+} from "@/components/ui/MathRichTextEditor";
 import { useQuestionImageUpload } from "@/lib/hooks/useQuestionImageUpload";
 import UpgradedSelect from "@/components/ui/UpgradedSelect";
+import EssayMaxCharsField from "@/components/admin/question/EssayMaxCharsField";
 import QuestionSkillPicker from "@/components/admin/question/QuestionSkillPicker";
 import OrderingCardFields from "@/components/admin/question/OrderingCardFields";
 import FillBlankAnswerFields from "@/components/admin/question/FillBlankAnswerFields";
-import { appendBlankMarker } from "@/lib/fill-blank";
 import {
-  ESSAY_INPUT_SIZE_OPTIONS,
-  type EssayInputSizeDto,
+  type BlankChoiceSlot,
+  insertBlankAnswerSlot,
+  insertBlankChoiceSlot,
+  insertBlankExplanationSlot,
+} from "@/lib/fill-blank";
+import CorrectOptionToggle from "@/components/admin/question/CorrectOptionToggle";
+import {
+  BLANK_MARKER,
   QUESTION_TYPE_LABELS,
   QuestionSkillDto,
+  countBlanks,
   QuestionTypeDto,
   TRUE_FALSE_CHOICE_LABELS,
   TRUE_FALSE_STATEMENT_LABELS,
   TF_LABEL_STYLE_OPTIONS,
   type TrueFalseLabelStyleDto,
 } from "@/dtos/question.dto";
+import { optionsAsPlainText } from "@/components/admin/question/question-form-payload";
 import { useAppConfig } from "@/lib/hooks/useAppConfig";
 import type { AudioRef } from "@/dtos/audio-asset.dto";
 import { useSharedMaterials } from "@/lib/hooks/useSharedMaterials";
@@ -48,12 +58,18 @@ export type QuestionFormValue = {
   tfLabelStyle: TrueFalseLabelStyleDto;
   /** Đáp án hợp lệ từng ô của câu điền vào ô trống (JP). */
   blankAnswerKey: string[][];
+  /** Câu điền vào ô trống: học sinh tự gõ (`text`) hay chọn phương án (`choice`, đọc hiểu đục lỗ). */
+  blankMode: "text" | "choice";
+  /** Phương án + đáp án từng ô khi `blankMode = choice` (giữ lại khi đổi qua lại chế độ). */
+  blankChoices: BlankChoiceSlot[];
+  /** Giải thích riêng từng ô của câu điền vào ô trống (`""` = ô không có). */
+  blankExplanations: string[];
   explanation: string;
   answerGuide: string;
   /** Kỹ năng (chỉ hồ sơ JP). */
   skills: QuestionSkillDto[];
-  /** Kiểu ô nhập câu tự luận (chỉ hồ sơ JP). Câu mới mặc định ngắn. */
-  essayInputSize: EssayInputSizeDto;
+  /** Giới hạn ký tự câu trả lời tự luận (chỉ hồ sơ JP), dạng chuỗi ô nhập; "" = không giới hạn. */
+  essayMaxChars: string;
   /** Bộ câu hỏi của câu (JP, chỉ đọc); "" = câu lẻ. Đổi bộ qua chuyển vào / ra bộ. */
   sharedMaterialId: string;
   /** Audio cũ của câu (JP, chỉ đọc — chỉ để xem trước); null = không có. */
@@ -71,10 +87,13 @@ export const emptyQuestionFormValue: QuestionFormValue = {
   tfAnswerKey: [true, true, true, true],
   tfLabelStyle: "maru_batsu",
   blankAnswerKey: [],
+  blankMode: "text",
+  blankChoices: [],
+  blankExplanations: [],
   explanation: "",
   answerGuide: "",
   skills: [],
-  essayInputSize: "short",
+  essayMaxChars: "",
   sharedMaterialId: "",
   audio: null,
 };
@@ -108,6 +127,24 @@ export default function QuestionFormFields({
   const viewIdPrefix = useId();
   const viewPanelId = `${viewIdPrefix}-panel`;
   const [view, setView] = useState<FormView>("edit");
+  const contentEditorRef = useRef<MathRichTextEditorHandle>(null);
+  /** Chèn ô tại con trỏ; đáp án ô sau dời theo để không lệch ô. */
+  const insertBlank = () => {
+    const editor = contentEditorRef.current;
+    if (!editor) return;
+    const index = countBlanks(editor.textBeforeInsertPoint());
+    const count = countBlanks(value.content);
+    onChange({
+      blankAnswerKey: insertBlankAnswerSlot(value.blankAnswerKey, count, index),
+      blankChoices: insertBlankChoiceSlot(value.blankChoices, count, index),
+      blankExplanations: insertBlankExplanationSlot(
+        value.blankExplanations,
+        count,
+        index,
+      ),
+    });
+    editor.insertTextAtCursor(BLANK_MARKER);
+  };
   const { data: appConfig } = useAppConfig();
   const maxOptions = appConfig?.optionCount.max ?? 6;
   const minOptions = appConfig?.optionCount.min ?? 2;
@@ -206,7 +243,7 @@ export default function QuestionFormFields({
               {courseSlot}
               <div>
                 <span className="mb-1 block text-xs font-medium text-text-muted">
-                  Chuyên đề
+                  Chuyên đề <span className="text-error">*</span>
                 </span>
                 <UpgradedSelect
                   searchable
@@ -227,7 +264,7 @@ export default function QuestionFormFields({
               </div>
               <div>
                 <span className="mb-1 block text-xs font-medium text-text-muted">
-                  Độ khó
+                  Độ khó <span className="text-error">*</span>
                 </span>
                 <UpgradedSelect
                   searchable
@@ -255,7 +292,14 @@ export default function QuestionFormFields({
               </span>
               <UpgradedSelect
                 value={value.type}
-                onValueChange={(v) => onChange({ type: v as QuestionTypeDto })}
+                onValueChange={(v) => {
+                  const type = v as QuestionTypeDto;
+                  onChange(
+                    type === QuestionTypeDto.ordering
+                      ? { type, options: optionsAsPlainText(value.options) }
+                      : { type },
+                  );
+                }}
                 options={typeOptions}
                 ariaLabel="Loại câu hỏi"
               />
@@ -266,6 +310,7 @@ export default function QuestionFormFields({
                 Nội dung câu hỏi (hỗ trợ LaTeX: $x^2$)
               </span>
               <MathRichTextEditor
+                handleRef={contentEditorRef}
                 value={value.content}
                 onChange={(next) => onChange({ content: next })}
                 ariaLabel="Nội dung câu hỏi"
@@ -291,21 +336,27 @@ export default function QuestionFormFields({
                   className="space-y-2"
                 >
                   {value.options.map((opt, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <span className="w-6 text-center text-sm font-bold text-text-muted">
+                    <div key={i} className="flex items-start gap-2">
+                      <span className="mt-2 w-6 shrink-0 text-center text-sm font-bold text-text-muted">
                         {String.fromCharCode(65 + i)}
                       </span>
-                      <input
-                        value={opt}
-                        onChange={(e) => updateOption(i, e.target.value)}
-                        className={`min-w-0 flex-1 rounded-md border px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus ${
+                      {/* Rich text như nhận định Đúng/Sai: đậm / nghiêng / gạch chân / màu, công thức, ảnh. */}
+                      <div
+                        className={`min-w-0 flex-1 rounded-md ${
                           value.correctIndex === i
-                            ? "border-success bg-success/5"
-                            : "border-border-default bg-bg-surface"
+                            ? "bg-success/5 ring-2 ring-success"
+                            : ""
                         }`}
-                        aria-label={`Phương án ${String.fromCharCode(65 + i)}`}
-                        placeholder={`Phương án ${String.fromCharCode(65 + i)}`}
-                      />
+                      >
+                        <MathRichTextEditor
+                          value={opt}
+                          onChange={(next) => updateOption(i, next)}
+                          ariaLabel={`Phương án ${String.fromCharCode(65 + i)}`}
+                          onUploadImage={uploadImage}
+                          placeholder={`Phương án ${String.fromCharCode(65 + i)}`}
+                          minHeight="min-h-[44px]"
+                        />
+                      </div>
                       <CorrectOptionToggle
                         label={String.fromCharCode(65 + i)}
                         checked={value.correctIndex === i}
@@ -361,15 +412,26 @@ export default function QuestionFormFields({
                 content={value.content}
                 blankAnswerKey={value.blankAnswerKey}
                 onChange={(blankAnswerKey) => onChange({ blankAnswerKey })}
-                onInsertBlank={() =>
-                  onChange({ content: appendBlankMarker(value.content) })
-                }
+                onInsertBlank={insertBlank}
+                choiceMode={{
+                  mode: value.blankMode,
+                  slots: value.blankChoices,
+                  onModeChange: (blankMode) => onChange({ blankMode }),
+                  onSlotsChange: (blankChoices) => onChange({ blankChoices }),
+                }}
+                explanations={{
+                  values: value.blankExplanations,
+                  onChange: (blankExplanations) =>
+                    onChange({ blankExplanations }),
+                }}
               />
             )}
 
             <div>
               <span className="mb-1 block text-xs font-medium text-text-muted">
-                Giải thích (tuỳ chọn)
+                {value.type === QuestionTypeDto.fill_blank
+                  ? "Giải thích chung (tuỳ chọn)"
+                  : "Giải thích (tuỳ chọn)"}
               </span>
               <MathRichTextEditor
                 value={value.explanation}
@@ -382,24 +444,11 @@ export default function QuestionFormFields({
             </div>
 
             {value.type === QuestionTypeDto.essay &&
-            appConfig?.essayInputSizes ? (
-              <div>
-                <span className="mb-1 block text-xs font-medium text-text-muted">
-                  Kiểu ô trả lời
-                </span>
-                <UpgradedSelect
-                  value={value.essayInputSize}
-                  onValueChange={(v) =>
-                    onChange({ essayInputSize: v as EssayInputSizeDto })
-                  }
-                  options={ESSAY_INPUT_SIZE_OPTIONS}
-                  ariaLabel="Kiểu ô trả lời"
-                />
-                <p className="mt-1 text-xs text-text-muted">
-                  Chỉ đổi giao diện làm bài, không giới hạn độ dài và không ảnh
-                  hưởng chấm.
-                </p>
-              </div>
+            appConfig?.essayMaxChars ? (
+              <EssayMaxCharsField
+                value={value.essayMaxChars}
+                onChange={(essayMaxChars) => onChange({ essayMaxChars })}
+              />
             ) : null}
 
             {value.type === QuestionTypeDto.essay && (
@@ -549,37 +598,5 @@ function TrueFalseSingleFields({
         />
       </div>
     </div>
-  );
-}
-
-/**
- * Ô tick chọn đáp án đúng của câu trắc nghiệm: xanh có dấu ✓ khi là đáp án,
- * viền xám khi chưa chọn. Nằm trong `role="radiogroup"` — chỉ một đáp án đúng.
- */
-function CorrectOptionToggle({
-  label,
-  checked,
-  onSelect,
-}: {
-  label: string;
-  checked: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={checked}
-      aria-label={`Chọn ${label} là đáp án đúng`}
-      title={checked ? "Đáp án đúng" : `Chọn ${label} là đáp án đúng`}
-      onClick={onSelect}
-      className={`inline-flex size-9 shrink-0 items-center justify-center rounded-md border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-success/50 ${
-        checked
-          ? "border-success bg-success text-text-inverse"
-          : "border-border-default bg-bg-surface text-transparent hover:border-success hover:text-success/40"
-      }`}
-    >
-      <Check className="size-5" strokeWidth={3} aria-hidden />
-    </button>
   );
 }

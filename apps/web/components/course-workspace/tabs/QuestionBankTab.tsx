@@ -6,8 +6,12 @@ import {
   questionTypeLabel,
 } from "@/dtos/question.dto";
 import { useAppConfig } from "@/lib/hooks/useAppConfig";
-import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useDebounce } from "use-debounce";
@@ -39,8 +43,14 @@ import { useSharedMaterials } from "@/lib/hooks/useSharedMaterials";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { resolveQuestionBankEmptyModuleCopy } from "@/lib/question-bank-empty-module";
 import { numberBlanks } from "@/lib/fill-blank";
+import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const PAGE_SIZE = 20;
+/** Bộ câu hỏi đã tải hết một lần (`useSharedMaterials`): chỉ hiện dần theo lượt. */
+const SET_BATCH = 12;
+
+type BankView = "sets" | "questions";
 
 export function QuestionBankTab({
   courseId,
@@ -66,7 +76,9 @@ export function QuestionBankTab({
   // Form Bộ câu hỏi: null = đóng, "new" = tạo bộ.
   const [setForm, setSetForm] = useState<SharedMaterial | "new" | null>(null);
   const { data: materials = [] } = useSharedMaterials(courseId, showMaterials);
-  const [page, setPage] = useState(1);
+  const [view, setView] = useState<BankView>("sets");
+  // Số bộ đang hiện, gắn với khoá bộ lọc của bộ: lọc đổi thì tự về lượt đầu.
+  const [setWindow, setSetWindow] = useState({ key: "", count: SET_BATCH });
   const [showForm, setShowForm] = useState(false);
   const [showAiImport, setShowAiImport] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
@@ -77,43 +89,48 @@ export function QuestionBankTab({
   const { data: difficultyLevels = [] } = useCourseDifficultyLevels(courseId);
   const hasChapters = modules.length > 0;
 
-  useEffect(() => {
-    setPage(1);
-  }, [
-    debouncedSearch,
-    typeFilter,
-    chapterFilter,
-    difficultyFilter,
-    skillFilter,
-  ]);
-
   const filter: QuestionFilter = {
     courseId,
     search: debouncedSearch || undefined,
     type: (typeFilter as QuestionTypeDto) || undefined,
     moduleId: chapterFilter || undefined,
     difficultyLevelId: difficultyFilter || undefined,
-    skill: showSkills ? (skillFilter as QuestionSkillDto) || undefined : undefined,
+    skill: showSkills
+      ? (skillFilter as QuestionSkillDto) || undefined
+      : undefined,
     // JP: bộ hiện dạng thẻ riêng, danh sách dưới chỉ còn câu lẻ.
     standalone: showMaterials ? "true" : undefined,
   };
-  const skip = (page - 1) * PAGE_SIZE;
 
-  const { data: questionPage = [], isLoading } = useQuery({
+  // Lấy dư 1 câu mỗi trang để biết còn trang sau mà không cần API đếm.
+  const {
+    data: questionPages,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useInfiniteQuery({
     queryKey: questionKeys.list({
       ...filter,
-      skip,
+      mode: "infinite",
       take: PAGE_SIZE,
     } as Record<string, unknown>),
-    queryFn: () => questionApi.getQuestions(filter, skip, PAGE_SIZE + 1),
+    queryFn: ({ pageParam }) =>
+      questionApi.getQuestions(filter, pageParam, PAGE_SIZE + 1),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _all, lastSkip) =>
+      lastPage.length > PAGE_SIZE ? lastSkip + PAGE_SIZE : undefined,
     enabled: Boolean(courseId) && hasChapters,
   });
-
-  const hasNextPage = questionPage.length > PAGE_SIZE;
-  const questions = hasNextPage ? questionPage.slice(0, PAGE_SIZE) : questionPage;
+  const questions = (questionPages?.pages ?? []).flatMap((p) =>
+    p.slice(0, PAGE_SIZE),
+  );
 
   const invalidate = async (scopeCourseId?: string) => {
-    await invalidateQuestionScopedQueries(queryClient, scopeCourseId || courseId);
+    await invalidateQuestionScopedQueries(
+      queryClient,
+      scopeCourseId || courseId,
+    );
   };
 
   const deleteMutation = useMutation({
@@ -182,6 +199,151 @@ export function QuestionBankTab({
       )
     : [];
 
+  const setFilterKey = `${chapterFilter}|${searchText}`;
+  const visibleSetCount =
+    setWindow.key === setFilterKey ? setWindow.count : SET_BATCH;
+  const shownSets = visibleSets.slice(0, visibleSetCount);
+  const showMoreSets = () =>
+    setSetWindow({ key: setFilterKey, count: visibleSetCount + SET_BATCH });
+
+  const questionList = isLoading ? (
+    <div
+      className="space-y-2"
+      role="status"
+      aria-label="Đang tải danh sách câu hỏi"
+    >
+      <Skeleton className="h-20 w-full md:h-10" />
+      <Skeleton className="h-20 w-full md:h-10" />
+      <Skeleton className="h-20 w-full md:h-10" />
+      <Skeleton className="h-20 w-full md:h-10" />
+      <Skeleton className="h-20 w-full md:h-10" />
+    </div>
+  ) : questions.length === 0 ? (
+    <p className="rounded-lg border border-dashed border-border-default p-6 text-center text-sm text-text-muted">
+      {showMaterials ? "Chưa có câu lẻ nào." : "Chưa có câu hỏi nào."}
+    </p>
+  ) : (
+    <>
+      <ul className="flex flex-col gap-3 md:hidden">
+        {questions.map((q) => (
+          <li
+            key={q.id}
+            role="button"
+            tabIndex={0}
+            className="group relative cursor-pointer rounded-lg border border-border-default bg-bg-primary p-3 transition-colors hover:bg-bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+            onClick={() => openEdit(q)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                openEdit(q);
+              }
+            }}
+            aria-label="Sửa câu hỏi"
+          >
+            {canMutateQuestions ? (
+              <button
+                type="button"
+                className="absolute right-2 top-2 rounded-lg p-2 text-text-muted transition-colors hover:bg-error/10 hover:text-error focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                aria-label="Xoá câu hỏi"
+                title="Xoá"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeleteTarget(q);
+                }}
+              >
+                <Trash2 className="size-4" aria-hidden />
+              </button>
+            ) : null}
+            <MathContent
+              content={numberBlanks(q.content)}
+              className="line-clamp-4 pr-10 text-sm text-text-primary"
+            />
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+              <Badge variant={q.type === "single_choice" ? "info" : "success"}>
+                {questionTypeLabel(q.type)}
+              </Badge>
+              <QuestionSkillBadges skills={q.skills} />
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <div className="hidden md:block">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Nội dung</TableHead>
+              <TableHead className="w-40">Loại</TableHead>
+              <TableHead className="w-12">
+                <span className="sr-only">Xoá</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {questions.map((q) => (
+              <TableRow
+                key={q.id}
+                role="button"
+                tabIndex={0}
+                className="group cursor-pointer"
+                onClick={() => openEdit(q)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openEdit(q);
+                  }
+                }}
+                aria-label="Sửa câu hỏi"
+              >
+                <TableCell className="max-w-xs">
+                  <MathContent
+                    content={numberBlanks(q.content)}
+                    className="line-clamp-2 text-sm"
+                  />
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    <Badge
+                      variant={q.type === "single_choice" ? "info" : "success"}
+                    >
+                      {questionTypeLabel(q.type)}
+                    </Badge>
+                    <QuestionSkillBadges skills={q.skills} />
+                  </div>
+                </TableCell>
+                <TableCell
+                  className="text-right"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {canMutateQuestions ? (
+                    <button
+                      type="button"
+                      className="rounded-lg p-2 text-text-muted opacity-0 transition-[opacity,background-color,color] group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-error/10 hover:text-error focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                      aria-label="Xoá câu hỏi"
+                      title="Xoá"
+                      onClick={() => setDeleteTarget(q)}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </button>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <InfiniteScrollSentinel
+        hasMore={Boolean(hasNextPage)}
+        loading={isFetchingNextPage}
+        itemCount={questions.length}
+        onReachEnd={() => {
+          if (!isFetchingNextPage) void fetchNextPage();
+        }}
+        loadingLabel="Đang tải thêm câu hỏi…"
+      />
+    </>
+  );
+
   if (isChaptersLoading) {
     return (
       <div
@@ -201,7 +363,9 @@ export function QuestionBankTab({
     const copy = resolveQuestionBankEmptyModuleCopy(canViewContentTab);
     return (
       <section className="rounded-xl border border-dashed border-border-default bg-bg-surface p-4 sm:rounded-lg sm:p-6">
-        <h2 className="text-base font-semibold text-text-primary">{copy.title}</h2>
+        <h2 className="text-base font-semibold text-text-primary">
+          {copy.title}
+        </h2>
         <p className="mt-1 text-sm text-text-secondary">{copy.body}</p>
         {copy.actionLabel ? (
           <button
@@ -296,175 +460,50 @@ export function QuestionBankTab({
         </div>
       </div>
 
-      {page === 1 && visibleSets.length > 0 ? (
-        <section aria-label="Bộ câu hỏi" className="space-y-2">
-          <h3 className="text-sm font-semibold text-text-secondary">
-            Bộ câu hỏi ({visibleSets.length})
-          </h3>
-          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {visibleSets.map((set) => (
-              <QuestionSetCard
-                key={set.id}
-                courseId={courseId}
-                set={set}
-                moduleTitle={moduleTitleById.get(set.moduleId)}
-                onOpen={() => setSetForm(set)}
-              />
-            ))}
-          </ul>
-          <h3 className="pt-2 text-sm font-semibold text-text-secondary">
-            Câu lẻ
-          </h3>
-        </section>
-      ) : null}
-
-      {isLoading ? (
-        <div
-          className="space-y-2"
-          role="status"
-          aria-label="Đang tải danh sách câu hỏi"
+      {showMaterials ? (
+        <Tabs
+          value={view}
+          onValueChange={(v) => setView(v as BankView)}
+          className="gap-3"
         >
-          <Skeleton className="h-20 w-full md:h-10" />
-          <Skeleton className="h-20 w-full md:h-10" />
-          <Skeleton className="h-20 w-full md:h-10" />
-          <Skeleton className="h-20 w-full md:h-10" />
-          <Skeleton className="h-20 w-full md:h-10" />
-        </div>
-      ) : questions.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border-default p-6 text-center text-sm text-text-muted">
-          {showMaterials ? "Chưa có câu lẻ nào." : "Chưa có câu hỏi nào."}
-        </p>
-      ) : (
-        <>
-          <ul className="flex flex-col gap-3 md:hidden">
-            {questions.map((q) => (
-              <li
-                key={q.id}
-                role="button"
-                tabIndex={0}
-                className="group relative cursor-pointer rounded-lg border border-border-default bg-bg-primary p-3 transition-colors hover:bg-bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-                onClick={() => openEdit(q)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    openEdit(q);
-                  }
-                }}
-                aria-label="Sửa câu hỏi"
-              >
-                {canMutateQuestions ? (
-                  <button
-                    type="button"
-                    className="absolute right-2 top-2 rounded-lg p-2 text-text-muted transition-colors hover:bg-error/10 hover:text-error focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-                    aria-label="Xoá câu hỏi"
-                    title="Xoá"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeleteTarget(q);
-                    }}
-                  >
-                    <Trash2 className="size-4" aria-hidden />
-                  </button>
-                ) : null}
-                <MathContent
-                  content={numberBlanks(q.content)}
-                  className="line-clamp-4 pr-10 text-sm text-text-primary"
+          <TabsList className="w-full sm:w-fit">
+            <TabsTrigger value="sets" className="sm:flex-none">
+              Bộ câu hỏi ({visibleSets.length})
+            </TabsTrigger>
+            <TabsTrigger value="questions" className="sm:flex-none">
+              Câu hỏi lẻ
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="sets">
+            {visibleSets.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border-default p-6 text-center text-sm text-text-muted">
+                Chưa có bộ câu hỏi nào.
+              </p>
+            ) : (
+              <>
+                <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  {shownSets.map((set) => (
+                    <QuestionSetCard
+                      key={set.id}
+                      courseId={courseId}
+                      set={set}
+                      moduleTitle={moduleTitleById.get(set.moduleId)}
+                      onOpen={() => setSetForm(set)}
+                    />
+                  ))}
+                </ul>
+                <InfiniteScrollSentinel
+                  hasMore={shownSets.length < visibleSets.length}
+                  itemCount={shownSets.length}
+                  onReachEnd={showMoreSets}
                 />
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-                  <Badge variant={q.type === "single_choice" ? "info" : "success"}>
-                    {questionTypeLabel(q.type)}
-                  </Badge>
-                  <QuestionSkillBadges skills={q.skills} />
-                </div>
-              </li>
-            ))}
-          </ul>
-
-          <div className="hidden md:block">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nội dung</TableHead>
-                  <TableHead className="w-40">Loại</TableHead>
-                  <TableHead className="w-12">
-                    <span className="sr-only">Xoá</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {questions.map((q) => (
-                  <TableRow
-                    key={q.id}
-                    role="button"
-                    tabIndex={0}
-                    className="group cursor-pointer"
-                    onClick={() => openEdit(q)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        openEdit(q);
-                      }
-                    }}
-                    aria-label="Sửa câu hỏi"
-                  >
-                    <TableCell className="max-w-xs">
-                      <MathContent
-                        content={numberBlanks(q.content)}
-                        className="line-clamp-2 text-sm"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        <Badge variant={q.type === "single_choice" ? "info" : "success"}>
-                          {questionTypeLabel(q.type)}
-                        </Badge>
-                        <QuestionSkillBadges skills={q.skills} />
-                      </div>
-                    </TableCell>
-                    <TableCell
-                      className="text-right"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {canMutateQuestions ? (
-                        <button
-                          type="button"
-                          className="rounded-lg p-2 text-text-muted opacity-0 transition-[opacity,background-color,color] group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-error/10 hover:text-error focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-                          aria-label="Xoá câu hỏi"
-                          title="Xoá"
-                          onClick={() => setDeleteTarget(q)}
-                        >
-                          <Trash2 className="size-4" aria-hidden />
-                        </button>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-
-          {page > 1 || hasNextPage ? (
-            <div className="flex items-center justify-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1}
-                className="min-h-11 rounded-md border border-border-default px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-tertiary disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-10"
-              >
-                Trước
-              </button>
-              <span className="text-xs text-text-secondary">Trang {page}</span>
-              <button
-                type="button"
-                onClick={() => setPage((p) => p + 1)}
-                disabled={!hasNextPage}
-                className="min-h-11 rounded-md border border-border-default px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-tertiary disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-10"
-              >
-                Sau
-              </button>
-            </div>
-          ) : null}
-        </>
+              </>
+            )}
+          </TabsContent>
+          <TabsContent value="questions">{questionList}</TabsContent>
+        </Tabs>
+      ) : (
+        questionList
       )}
 
       {deleteTarget ? (
@@ -518,7 +557,6 @@ export function QuestionBankTab({
           onClose={() => setSetForm(null)}
         />
       ) : null}
-
     </div>
   );
 }

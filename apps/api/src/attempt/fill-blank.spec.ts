@@ -22,13 +22,33 @@ describe('blankFieldsOf — ô trống trả cho client', () => {
   it('câu điền ô trống: số ô theo đáp án, chữ đã gõ đủ độ dài', () => {
     expect(
       blankFieldsOf(QuestionType.fill_blank, [['a'], ['b'], ['c']], ['x']),
-    ).toEqual({ blankCount: 3, blankAnswers: ['x', null, null] });
+    ).toEqual({
+      blankCount: 3,
+      blankAnswers: ['x', null, null],
+      blankChoices: null,
+    });
+  });
+
+  it('câu trắc nghiệm ô trống: trả kèm phương án từng ô', () => {
+    expect(
+      blankFieldsOf(
+        QuestionType.fill_blank,
+        [['b']],
+        ['b'],
+        [['a', 'b', 'c', 'd']],
+      ),
+    ).toEqual({
+      blankCount: 1,
+      blankAnswers: ['b'],
+      blankChoices: [['a', 'b', 'c', 'd']],
+    });
   });
 
   it('loại khác không có ô', () => {
     expect(blankFieldsOf(QuestionType.essay, null, null)).toEqual({
       blankCount: null,
       blankAnswers: null,
+      blankChoices: null,
     });
   });
 });

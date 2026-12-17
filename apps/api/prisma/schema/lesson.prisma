@@ -22,6 +22,10 @@ model LessonTask {
   status           LessonTaskStatus
   priority         LessonTaskPriority
   dueDate          DateTime?          @map("due_date") @db.Date
+  /// **Mốc báo cáo** (CONTEXT.md): lần đầu = `dueDate`, sau mỗi báo cáo «chưa xong» = ngày dự
+  /// kiến xong. Sửa `dueDate` đặt lại = `dueDate` mới. `null` = không bao giờ chặn (không có
+  /// `dueDate`, hoặc task có hạn trước ngày tính năng lên production).
+  reportMilestoneDate DateTime?        @map("report_milestone_date") @db.Date
   createdBy        String?            @map("created_by")
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -29,8 +33,10 @@ model LessonTask {
   lessonResources  LessonResource[]
   createdByStaff   StaffInfo?         @relation(fields: [createdBy], references: [id])
   staffLessonTasks StaffLessonTask[]
+  progressReports  LessonTaskProgressReport[]
 
   @@index([status, dueDate])
+  @@index([status, reportMilestoneDate])
   @@index([updatedAt])
   @@map("lesson_task")
 }
@@ -93,4 +99,25 @@ model LessonOutput {
   @@index([level])
   @@index([updatedAt])
   @@map("lesson_outputs")
+}
+
+/// **Báo cáo tiến độ giáo án** (CONTEXT.md): một nhân sự thực hiện nộp thay cả task cho đúng
+/// một mốc báo cáo (`milestoneDate`). «Chưa xong» bắt buộc `delayReason` + `expectedDoneDate`
+/// (thành mốc báo cáo kế tiếp); «đã xong» chuyển task sang `completed`.
+model LessonTaskProgressReport {
+  id                String     @id @default(dbgenerated("concat('UNILPR-', encode(gen_random_bytes(5), 'hex'::text))"))
+  lessonTaskId      String     @map("lesson_task_id")
+  milestoneDate     DateTime   @map("milestone_date") @db.Date
+  isDone            Boolean    @map("is_done")
+  workSummary       String     @map("work_summary")
+  blockers          String?
+  delayReason       String?    @map("delay_reason")
+  expectedDoneDate  DateTime?  @map("expected_done_date") @db.Date
+  reportedByStaffId String     @map("reported_by_staff_id")
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  lessonTask        LessonTask @relation(fields: [lessonTaskId], references: [id], onDelete: Cascade)
+  reportedByStaff   StaffInfo  @relation(fields: [reportedByStaffId], references: [id])
+
+  @@index([lessonTaskId, createdAt])
+  @@map("lesson_task_progress_reports")
 }

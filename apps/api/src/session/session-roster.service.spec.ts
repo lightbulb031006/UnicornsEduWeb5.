@@ -133,4 +133,37 @@ describe('SessionRosterService', () => {
       ),
     );
   });
+
+  it('allows inactive students that already have attendance on the session', async () => {
+    mockPrisma.studentClass.findMany.mockResolvedValue([
+      {
+        studentId: 'student-1',
+        customStudentTuitionPerSession: 200000,
+        customTuitionPackageTotal: null,
+        customTuitionPackageSession: null,
+        class: {
+          studentTuitionPerSession: 200000,
+          tuitionPackageTotal: null,
+          tuitionPackageSession: null,
+        },
+      },
+    ]);
+
+    const result = await service.assertAttendanceStudentsBelongToClass(
+      'class-1',
+      ['student-1', 'student-left'],
+      { allowInactiveStudentIds: ['student-left'] },
+    );
+
+    expect(result.get('student-1')).toBe(200000);
+    expect(result.has('student-left')).toBe(false);
+
+    await expect(
+      service.assertAttendanceStudentsBelongToClass(
+        'class-1',
+        ['student-1', 'student-left', 'stranger'],
+        { allowInactiveStudentIds: ['student-left'] },
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

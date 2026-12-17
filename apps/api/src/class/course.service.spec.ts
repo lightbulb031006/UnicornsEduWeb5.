@@ -66,6 +66,8 @@ describe('CourseService – lesson_plan_head scope', () => {
         defaultDurationDays: null,
         sortOrder: 0,
         isOneTime: false,
+        recordSessions: false,
+        uniojLinked: true,
       },
     });
   });
@@ -264,5 +266,92 @@ describe('CourseService.list – mọi người thấy mọi khoá, cờ quyền
     const result = await service.list(true, []);
     expect(result).toHaveLength(2);
     expect(result.every((c) => !c.canAccessContent)).toBe(true);
+  });
+});
+
+describe('CourseService – Liên kết OJ của khoá (THPTQG)', () => {
+  const tx = {
+    course: { update: jest.fn() },
+    studentClass: { findMany: jest.fn() },
+  };
+  const prisma = {
+    course: { findUnique: jest.fn(), create: jest.fn() },
+    courseLessonPlanMember: { findUnique: jest.fn() },
+    $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+  };
+  const uniojStudentSync = { enabled: true, enqueueAccessSync: jest.fn() };
+  const admin: CourseActor = {
+    userId: 'user-admin',
+    staffId: null,
+    roles: [],
+    isAdminUser: true,
+  };
+  const head: CourseActor = {
+    userId: 'user-head',
+    staffId: 'UNISTAFF-head',
+    roles: ['lesson_plan_head'],
+    isAdminUser: false,
+  };
+  let service: CourseService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    uniojStudentSync.enabled = true;
+    service = new CourseService(
+      prisma as never,
+      new CourseAccessService(prisma as never),
+      uniojStudentSync as never,
+    );
+    prisma.course.findUnique.mockResolvedValue({
+      id: 'course-thptqg',
+      name: 'THPTQG',
+      isOneTime: false,
+      uniojLinked: true,
+    });
+    prisma.courseLessonPlanMember.findUnique.mockResolvedValue({ id: 'm1' });
+    tx.course.update.mockResolvedValue({ id: 'course-thptqg' });
+    tx.studentClass.findMany.mockResolvedValue([
+      { studentId: 'UNIST-1' },
+      { studentId: 'UNIST-2' },
+    ]);
+  });
+
+  it('tắt liên kết → lưu cờ + đồng bộ lại học sinh đang học trong khoá', async () => {
+    await service.update(admin, 'course-thptqg', { unioj_linked: false });
+
+    expect(tx.course.update).toHaveBeenCalledWith({
+      where: { id: 'course-thptqg' },
+      data: { uniojLinked: false },
+    });
+    expect(tx.studentClass.findMany).toHaveBeenCalledWith({
+      where: {
+        class: { courseId: 'course-thptqg' },
+        OR: [{ status: null }, { status: 'active' }],
+      },
+      select: { studentId: true },
+    });
+    expect(uniojStudentSync.enqueueAccessSync).toHaveBeenCalledWith(tx, [
+      'UNIST-1',
+      'UNIST-2',
+    ]);
+  });
+
+  it('cờ không đổi → không ghi lệnh đồng bộ', async () => {
+    await service.update(admin, 'course-thptqg', {
+      name: 'THPTQG',
+      unioj_linked: true,
+    });
+    expect(uniojStudentSync.enqueueAccessSync).not.toHaveBeenCalled();
+  });
+
+  it('trưởng ban Chuyên môn không đổi được liên kết OJ', async () => {
+    await expect(
+      service.update(head, 'course-thptqg', { unioj_linked: false }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.create(head, { name: 'THPTQG 2', unioj_linked: false }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.course.update).not.toHaveBeenCalled();
+    expect(prisma.course.create).not.toHaveBeenCalled();
   });
 });

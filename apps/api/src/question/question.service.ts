@@ -10,7 +10,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ActionHistoryService } from '../action-history/action-history.service';
 import { CourseAccessService } from '../class/course-access.service';
 import { LmsProfileService } from '../lms-profile/lms-profile.service';
-import { regradeQuestionAnswerKey } from '../attempt/regrade';
+import {
+  regradeQuestionAnswerKey,
+  syncBlankExplanationSnapshots,
+} from '../attempt/regrade';
 import { assertQuestionShape, assertQuestionSkills } from './question-rules';
 import {
   assertMaterialAttachable,
@@ -150,6 +153,8 @@ export class QuestionService {
       const created = await tx.question.create({
         data: {
           ...dto,
+          blankChoices: dto.blankChoices ?? undefined,
+          blankExplanations: dto.blankExplanations ?? undefined,
           sharedMaterialId: setId,
           setPosition: setId ? await nextSetPosition(tx, setId) : null,
         },
@@ -190,12 +195,24 @@ export class QuestionService {
           dto.essayInputSize !== undefined
             ? dto.essayInputSize
             : existing.essayInputSize,
+        essayMaxChars:
+          dto.essayMaxChars !== undefined
+            ? dto.essayMaxChars
+            : existing.essayMaxChars,
         tfLabelStyle:
           dto.tfLabelStyle !== undefined
             ? dto.tfLabelStyle
             : existing.tfLabelStyle,
         content: dto.content ?? existing.content,
         blankAnswerKey: dto.blankAnswerKey ?? existing.blankAnswerKey,
+        blankChoices:
+          dto.blankChoices !== undefined
+            ? dto.blankChoices
+            : existing.blankChoices,
+        blankExplanations:
+          dto.blankExplanations !== undefined
+            ? dto.blankExplanations
+            : existing.blankExplanations,
       },
       this.lmsProfile.config,
     );
@@ -206,6 +223,24 @@ export class QuestionService {
       dto.sharedMaterialId !== existing.sharedMaterialId
     ) {
       throw new BadRequestException('Đổi bộ của câu qua chuyển vào / ra bộ.');
+    }
+    if (dto.moduleId !== undefined && dto.moduleId !== existing.moduleId) {
+      // Bộ thuộc đúng một chuyên đề — câu trong bộ đổi chuyên đề theo bộ.
+      if (existing.sharedMaterialId) {
+        throw new BadRequestException(
+          'Câu trong bộ theo chuyên đề của bộ — đổi chuyên đề ở form bộ.',
+        );
+      }
+      await this.assertModuleBelongsToCourse(dto.moduleId, existing.courseId);
+    }
+    if (
+      dto.difficultyLevelId !== undefined &&
+      dto.difficultyLevelId !== existing.difficultyLevelId
+    ) {
+      await this.assertDifficultyBelongsToCourse(
+        dto.difficultyLevelId,
+        existing.courseId,
+      );
     }
     if (dto.audioId !== existing.audioId) {
       await assertAudioAttachable(
@@ -221,6 +256,7 @@ export class QuestionService {
       correctIndex?: number | null;
       tfAnswerKey?: boolean[];
       blankAnswerKey?: string[][];
+      blankChoices?: string[][] | null;
       orderingKey?: string[];
     } = {};
     if (
@@ -244,6 +280,13 @@ export class QuestionService {
       // Đổi đáp án hợp lệ của ô → chấm lại (regrade bỏ qua snapshot khác số ô).
       answerKeyChange.blankAnswerKey = dto.blankAnswerKey;
     }
+    if (
+      dto.blankChoices !== undefined &&
+      JSON.stringify(dto.blankChoices) !== JSON.stringify(existing.blankChoices)
+    ) {
+      // Đổi phương án ô trắc nghiệm → lượt đang làm thấy phương án mới.
+      answerKeyChange.blankChoices = dto.blankChoices;
+    }
 
     if (
       existing.type === QuestionType.ordering &&
@@ -258,10 +301,28 @@ export class QuestionService {
     const updated = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.question.update({
         where: { id },
-        data: { ...dto, sharedMaterialId: undefined },
+        data: {
+          ...dto,
+          // Json null phải ghi bằng DbNull (null trần Prisma từ chối).
+          blankChoices:
+            dto.blankChoices === null ? Prisma.DbNull : dto.blankChoices,
+          blankExplanations:
+            dto.blankExplanations === null
+              ? Prisma.DbNull
+              : dto.blankExplanations,
+          sharedMaterialId: undefined,
+        },
       });
       // Sửa đáp án → chấm lại mọi Bài làm chứa câu (ADR it-absolute-scoring).
       await regradeQuestionAnswerKey(tx, id, answerKeyChange);
+      if (
+        dto.blankExplanations !== undefined &&
+        JSON.stringify(dto.blankExplanations) !==
+          JSON.stringify(existing.blankExplanations)
+      ) {
+        // Giải thích không ảnh hưởng điểm: chỉ ghi vào snapshot, không chấm lại.
+        await syncBlankExplanationSnapshots(tx, id, dto.blankExplanations);
+      }
       await this.actionHistory.recordUpdate(tx, {
         entityType: 'question',
         entityId: id,
@@ -352,8 +413,11 @@ export class QuestionService {
             answerGuide: item.answerGuide ?? undefined,
             skills: item.skills ?? [],
             essayInputSize: item.essayInputSize ?? undefined,
+            essayMaxChars: item.essayMaxChars ?? undefined,
             tfLabelStyle: item.tfLabelStyle ?? undefined,
             blankAnswerKey: item.blankAnswerKey ?? undefined,
+            blankChoices: item.blankChoices ?? undefined,
+            blankExplanations: item.blankExplanations ?? undefined,
           },
         });
         await this.actionHistory.recordCreate(tx, {

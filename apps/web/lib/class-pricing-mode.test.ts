@@ -69,13 +69,13 @@ describe("class pricing mode UI (#137)", () => {
     expect(CLASS_PRICING_MODE_CHANGE_CONFIRM).toContain("cọc");
   });
 
-  it("blocks enabling per_block when the class has no standard block count, with a specific reason", () => {
+  it("blocks enabling per_block when the class has no standard block count, with a specific reason", async () => {
     expect(explainMissingStandardBlocks([])).toContain("chưa có lịch cố định");
     expect(
       explainMissingStandardBlocks([{ from: "19:00:00", to: "20:15:00" }]),
     ).toContain("không phải bội số 30 phút");
 
-    const blocked = requestClassPricingModeChange({
+    const blocked = await requestClassPricingModeChange({
       current: "per_session",
       next: "per_block",
       standardBlockCount: null,
@@ -89,9 +89,9 @@ describe("class pricing mode UI (#137)", () => {
     });
   });
 
-  it("requires confirmation before changing mode on an existing class", () => {
-    const confirm = vi.fn(() => false);
-    expect(
+  it("requires confirmation before changing mode on an existing class", async () => {
+    const confirm = vi.fn(async () => false);
+    await expect(
       requestClassPricingModeChange({
         current: "per_session",
         next: "per_block",
@@ -100,10 +100,10 @@ describe("class pricing mode UI (#137)", () => {
         requireConfirm: true,
         confirm,
       }),
-    ).toEqual({ ok: false, reason: CLASS_PRICING_MODE_CHANGE_CONFIRM });
+    ).resolves.toEqual({ ok: false, reason: CLASS_PRICING_MODE_CHANGE_CONFIRM });
     expect(confirm).toHaveBeenCalledOnce();
 
-    expect(
+    await expect(
       requestClassPricingModeChange({
         current: "per_session",
         next: "per_block",
@@ -112,7 +112,7 @@ describe("class pricing mode UI (#137)", () => {
         requireConfirm: true,
         confirm: () => true,
       }),
-    ).toEqual({ ok: true, next: "per_block" });
+    ).resolves.toEqual({ ok: true, next: "per_block" });
   });
 
   it("regression: per_session API amounts stay identical to the typed per-session values", () => {

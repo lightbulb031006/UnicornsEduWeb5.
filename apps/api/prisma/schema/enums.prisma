@@ -37,6 +37,25 @@ enum StudentStatus {
   inactive
 }
 
+/// Giai đoạn học (quy trình CSKH, ý nghĩa chính ở instance IT vì quyết định quyền UNIOJ).
+/// Nghỉ học vẫn là `StudentStatus.inactive`, không phải một giai đoạn.
+/// `test` = Học sinh test (lớp Test đầu vào trên OJ, chưa có role unistudent);
+/// `trial` = Học thử (role unistudent); `official` = Học chính thức (theo lớp đang học).
+enum StudentLearningStage {
+  test
+  trial
+  official
+}
+
+/// Cách một lớp LMS liên kết với UNIOJ (instance IT).
+/// `role` = lớp thường (Basic/Adv/1-1): học sinh được role unistudent, không vào lớp nào trên OJ;
+/// `organization` = lớp một lần (PRE-HSG, PRE-VOI, Combo PRE): thêm vào lớp OJ theo link, không gán role.
+/// Không liên kết OJ (THPTQG) đặt ở cấp khoá: `courses.unioj_linked = false`.
+enum ClassUniojLinkMode {
+  role
+  organization
+}
+
 /// Kênh Nguồn khách trên hồ sơ học sinh. `acquaintance` = Người quen (gộp các nhóm cũ, ADR 2026-10-18).
 enum StudentCustomerSource {
   tiktok
@@ -202,4 +221,12 @@ enum ProtectedVideoStatus {
   uploading
   ready
   failed
+}
+
+/// Trạng thái **Yêu cầu dời báo cáo khảo sát** (CONTEXT.md «Vòng đời yêu cầu dời»).
+enum SurveyDeadlineExtensionStatus {
+  pending
+  approved
+  rejected
+  cancelled
 }

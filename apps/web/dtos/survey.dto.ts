@@ -65,7 +65,20 @@ export interface TeacherSurveyPendingItem {
   surveyId: string;
   name: string;
   startDate: string | null;
+  /** Hạn áp cho lớp = muộn hơn giữa `surveyEndDate` và hạn riêng (`extensionDate`). */
   endDate: string | null;
+  /** `endDate` gốc của bài khảo sát. */
+  surveyEndDate: string | null;
+  /** Hạn riêng đã duyệt cho lớp; `null` = không có. */
+  extensionDate: string | null;
+  /** Yêu cầu dời đang chờ duyệt (tối đa 1). */
+  pendingExtension: { id: string; requestedDate: string; reason: string } | null;
+  /** Lần bị từ chối gần nhất (khi không có yêu cầu đang chờ). */
+  latestRejection: {
+    id: string;
+    requestedDate: string;
+    rejectReason: string | null;
+  } | null;
   /** Đang trong khung chặn khảo sát sắp hạn: gia sư không tạo được buổi học cho lớp. */
   blocking: boolean;
 }

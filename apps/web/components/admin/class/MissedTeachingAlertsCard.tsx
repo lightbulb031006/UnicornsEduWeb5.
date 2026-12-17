@@ -72,7 +72,7 @@ function createDefaultDraft(alert: MissedTeachingAlert): AlertDraft {
   };
 }
 
-function AlertStatusBadge({ alert }: { alert: MissedTeachingAlert }) {
+export function AlertStatusBadge({ alert }: { alert: MissedTeachingAlert }) {
   if (alert.status === "explained_pending_makeup") {
     return (
       <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning">

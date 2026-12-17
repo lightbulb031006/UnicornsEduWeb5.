@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
+import { LessonTaskProgressReportPanel } from "@/components/admin/lesson-plans/LessonTaskProgressReportPanel";
 import { useDeferredValue, useMemo, useState, Suspense } from "react";
 import {
   keepPreviousData,
@@ -476,6 +477,8 @@ export function LessonTaskDetailPage({
                     )}
                   </div>
                 </section>
+
+                <LessonTaskProgressReportPanel taskId={taskId} />
 
                 {/* Sản phẩm bài học (Outputs) */}
                 <section className="rounded-[1.5rem] border border-border-default bg-bg-surface p-5 shadow-sm sm:p-6">

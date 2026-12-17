@@ -1,3 +1,5 @@
+import { CompoundQuestionController } from './compound-question.controller';
+import { CompoundQuestionService } from './compound-question.service';
 import { Module } from '@nestjs/common';
 import { ProtectedVideoModule } from 'src/protected-video/protected-video.module';
 import { PrismaModule } from 'src/prisma/prisma.module';
@@ -36,6 +38,7 @@ import { CourseContentService } from './course-content.service';
     ClassContentController,
     ClassCourseModuleController,
     PracticeLessonQuestionController,
+    CompoundQuestionController,
     CourseExamLibraryController,
   ],
   providers: [
@@ -46,6 +49,7 @@ import { CourseContentService } from './course-content.service';
     ClassContentService,
     ClassCourseModuleService,
     PracticeQuestionLinkService,
+    CompoundQuestionService,
     ExamLibraryService,
     CourseContentService,
   ],

@@ -8,6 +8,7 @@ import rehypeKatex from "rehype-katex";
 import { renderMathInHtml } from "@/lib/math-render";
 import { prepareRichHtml } from "@/lib/rich-html";
 import { expandMarkdownInRichHtml } from "@/lib/rich-markdown";
+import { escapeLoneLineListMarker } from "@/lib/markdown-lone-line";
 import { cn } from "@/lib/utils";
 
 interface MathContentProps {
@@ -138,7 +139,7 @@ export default function MathContent({ content, className, markdown = false }: Ma
           },
         }}
       >
-        {content}
+        {escapeLoneLineListMarker(content)}
       </ReactMarkdown>
     </div>
   );

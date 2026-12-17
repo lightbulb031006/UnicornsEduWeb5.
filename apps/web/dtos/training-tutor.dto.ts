@@ -29,6 +29,8 @@ export interface TrainingHeadTutorPermissions {
   canEditAccountHandle: boolean;
   canManageMeetLink: boolean;
   canViewBonuses: boolean;
+  /** Thêm/sửa/xoá thưởng/phạt chờ thanh toán (cấp dưới). */
+  canManageBonuses: boolean;
 }
 
 export interface TrainingHeadTutorManagement {
@@ -127,7 +129,7 @@ export interface StaffTrainingRolesResult {
   roles: string[];
 }
 
-/** GET /training/tutors/:id/bonuses — thưởng cấp dưới, chỉ xem (#278). */
+/** GET /training/tutors/:id/bonuses — thưởng cấp dưới (#278). */
 export interface TrainingTutorBonus {
   id: string;
   workType: string;

@@ -573,11 +573,9 @@ function LessonPlanTeamCard({
   });
 
   const availableOptions = staffOptions
-    .filter(
-      (staff) =>
-        !staff.roles.includes("lesson_plan_head") &&
-        !members.some((m) => m.staff.id === staff.id),
-    )
+    // Trưởng ban Chuyên môn cũng phải được gán mới vào được khoá (ticket 20),
+    // nên không loại `lesson_plan_head` khỏi picker.
+    .filter((staff) => !members.some((m) => m.staff.id === staff.id))
     .map((staff) => ({
       value: staff.id,
       label: staff.fullName,
@@ -622,8 +620,8 @@ function LessonPlanTeamCard({
     <section className="rounded-xl border border-border-default bg-bg-surface p-3 shadow-sm sm:rounded-lg sm:p-5">
       <h2 className="text-base font-semibold text-text-primary">Đội chuyên môn</h2>
       <p className="mt-0.5 text-sm text-text-secondary">
-        Nhân sự soạn nội dung học thuật và ngân hàng câu hỏi của khoá. Thành viên lesson_plan chỉ
-        thấy khoá mình được gán; trưởng ban Chuyên môn thấy mọi khoá.
+        Nhân sự soạn nội dung học thuật và ngân hàng câu hỏi của khoá. Chỉ thành viên được gán
+        (kể cả trưởng ban Chuyên môn) mới vào được nội dung khoá.
       </p>
 
       {canMutate ? (
@@ -672,11 +670,11 @@ function LessonPlanTeamCard({
                   </span>
                   {isLessonPlanHead ? (
                     <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
-                      Mặc định
+                      Trưởng ban
                     </span>
                   ) : null}
                 </div>
-                {canMutate && !isLessonPlanHead ? (
+                {canMutate ? (
                   <button
                     type="button"
                     onClick={() => removeMember(member.staff.id)}

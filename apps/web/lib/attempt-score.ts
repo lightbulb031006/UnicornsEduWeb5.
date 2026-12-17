@@ -1,15 +1,23 @@
 import type { AttemptScoringDto } from "@/dtos/attempt.dto";
 
 /**
+ * Thang lưu đơn vị 1/100 điểm: `absolute_it` (IT) và `custom_points` (JP, tiết
+ * có tổng điểm gia sư đặt — ADR 2026-12-11-jp-custom-lesson-points).
+ */
+export function isCentiScoring(scoring: AttemptScoringDto): boolean {
+  return scoring === "absolute_it" || scoring === "custom_points";
+}
+
+/**
  * Hiển thị điểm Bài làm theo thang điểm (ADR it-absolute-scoring).
- * - `absolute_it`: lưu đơn vị 1/100 điểm → hiện 2 chữ số thập phân, dấu phẩy (vd 8,75).
+ * - `absolute_it` / `custom_points`: lưu đơn vị 1/100 điểm → hiện 2 chữ số thập phân, dấu phẩy (vd 8,75).
  * - `equal_100`: thang 100/N, giữ số nguyên như cũ.
  */
 export function formatScoreValue(
   value: number,
   scoring: AttemptScoringDto,
 ): string {
-  if (scoring !== "absolute_it") return String(Math.round(value * 100) / 100);
+  if (!isCentiScoring(scoring)) return String(Math.round(value * 100) / 100);
   return (value / 100).toLocaleString("vi-VN", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -50,7 +58,7 @@ export function scoreInputValue(
   scoring: AttemptScoringDto,
 ): string {
   if (value == null) return "";
-  if (scoring !== "absolute_it") return String(value);
+  if (!isCentiScoring(scoring)) return String(value);
   return String(value / 100).replace(".", ",");
 }
 
@@ -66,7 +74,7 @@ export function parseScoreInput(
   const trimmed = text.trim().replace(",", ".");
   if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  const raw = scoring === "absolute_it" ? value * 100 : value;
+  const raw = isCentiScoring(scoring) ? value * 100 : value;
   const rounded = Math.round(raw);
   if (Math.abs(raw - rounded) > 1e-6) return null;
   return rounded;

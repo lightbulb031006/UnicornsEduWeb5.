@@ -52,14 +52,16 @@ function DetailRow({
 }
 
 /**
- * Chi tiết một khoản thưởng — chỉ xem (các trưởng không tạo / sửa / xoá
- * thưởng). Mở khi bấm dòng trong card «Thưởng tháng».
+ * Chi tiết một khoản thưởng — chỉ xem. Mở khi bấm dòng trong card «Thưởng
+ * tháng» (người không có quyền chỉnh, hoặc khoản đã thanh toán).
  */
 export default function StaffBonusDetailDialog({
   bonus,
+  readOnlyHint = "Chỉ xem. Tạo / sửa thưởng do Admin thực hiện.",
   onClose,
 }: {
   bonus: StaffBonusView;
+  readOnlyHint?: string;
   onClose: () => void;
 }) {
   const titleId = useId();
@@ -72,7 +74,7 @@ export default function StaffBonusDetailDialog({
           Chi tiết thưởng
         </h2>
         <p className="mt-1 text-sm text-text-secondary">
-          Chỉ xem. Tạo / sửa thưởng do Admin thực hiện.
+          {readOnlyHint}
         </p>
       </div>
       <ResponsiveDialogBody>

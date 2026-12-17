@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -26,6 +27,7 @@ import {
 import {
   Gender,
   StudentCustomerSource,
+  StudentLearningStage,
   StudentStatus,
   StudentWalletDirectTopUpRequestStatus,
   UserRole,
@@ -168,6 +170,15 @@ export class UpdateStudentBodyDto {
   @IsEnum(StudentStatus)
   status?: StudentStatus;
 
+  @ApiPropertyOptional({
+    enum: StudentLearningStage,
+    description:
+      'Giai đoạn học: test (Học sinh test) | trial (Học thử) | official (Học chính thức). Instance IT: đổi giai đoạn sẽ đồng bộ quyền UNIOJ.',
+  })
+  @IsOptional()
+  @IsEnum(StudentLearningStage)
+  learning_stage?: StudentLearningStage;
+
   @ApiPropertyOptional({ enum: Gender })
   @IsOptional()
   @IsEnum(Gender)
@@ -216,13 +227,11 @@ export class UpdateStudentBodyDto {
 
   @ApiPropertyOptional({
     enum: STUDENT_CUSTOMER_SOURCE_VALUES,
-    description:
-      'Nguồn khách. Bỏ trống để giữ nguồn hiện tại.',
+    description: 'Nguồn khách. Bỏ trống để giữ nguồn hiện tại.',
   })
   @IsOptional()
   @IsEnum(StudentCustomerSource)
   customer_source?: StudentCustomerSource;
-
 }
 
 export class CreateStudentDto {
@@ -305,7 +314,6 @@ export class CreateStudentDto {
   })
   @IsEnum(StudentCustomerSource)
   customer_source: StudentCustomerSource;
-
 }
 
 export class UpdateStudentDto extends UpdateStudentBodyDto {
@@ -315,6 +323,107 @@ export class UpdateStudentDto extends UpdateStudentBodyDto {
   })
   @IsStudentId()
   id: string;
+}
+
+/** 10/12: ghép tài khoản UNIOJ có sẵn vào hồ sơ học sinh (instance IT). */
+export class LinkStudentUniojAccountDto {
+  @ApiProperty({
+    example: 'minh.nguyen',
+    description:
+      'Tên đăng nhập học sinh đang dùng trên UNIOJ (3–50 ký tự: chữ, số, dấu chấm, gạch dưới, gạch ngang; không phân biệt hoa thường).',
+  })
+  @IsString()
+  @MaxLength(50)
+  username: string;
+}
+
+export class LinkStudentMoodleAccountDto {
+  @ApiProperty({
+    example: 'minh.nguyen',
+    description:
+      'Tên đăng nhập học sinh đang dùng trên Moodle THPTQG (3–50 ký tự: chữ, số, dấu chấm, gạch dưới, gạch ngang; Moodle lưu chữ thường).',
+  })
+  @IsString()
+  @MaxLength(50)
+  username: string;
+}
+
+/** Tạo tài khoản đối tác sau: mật khẩu tạm người tạo tự gõ, LMS không lưu. */
+export class CreateStudentPartnerAccountDto {
+  @ApiProperty({
+    example: 'tam123456',
+    description:
+      'Mật khẩu tạm (≥ 6 ký tự). LMS không lưu; người tạo tự gửi cho học sinh.',
+  })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(128)
+  password: string;
+}
+
+/** Tối đa học sinh mỗi lượt ghép thật (mỗi em một lệnh `link` UNIOJ, gọi tuần tự). */
+export const STUDENT_UNIOJ_BACKFILL_MAX_EXECUTE = 30;
+
+/**
+ * 10/12: ghép hàng loạt học sinh **đang học** chưa nối UNIOJ với tài khoản UNIOJ cùng tên
+ * đăng nhập (= account handle LMS). Không tạo tài khoản mới.
+ */
+export class BackfillStudentUniojLinksDto {
+  @ApiProperty({
+    example: true,
+    description:
+      'true: chỉ kiểm tra (hỏi UNIOJ handle có tài khoản không, xem trước quyền OJ sẽ gửi), không ghi gì. false: ghép thật các học sinh trong `studentIds`.',
+  })
+  @IsBoolean()
+  dryRun: boolean;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['UNIST-0123456789'],
+    description: `Giới hạn danh sách học sinh. Bắt buộc khi \`dryRun=false\` (tối đa ${STUDENT_UNIOJ_BACKFILL_MAX_EXECUTE} em mỗi lượt). Bỏ trống khi chạy thử = quét mọi học sinh đang học chưa nối.`,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  studentIds?: string[];
+}
+
+export type StudentUniojBackfillSkipReason =
+  /** Học sinh không còn đủ điều kiện (nghỉ học, đã nối, chưa có tài khoản LMS, không tồn tại). */
+  | 'NOT_ELIGIBLE'
+  /** Account handle LMS không hợp luật username UNIOJ. */
+  | 'INVALID_HANDLE'
+  /** UNIOJ chưa có tài khoản tên này (ghép hàng loạt không tạo tài khoản). */
+  | 'NO_OJ_ACCOUNT'
+  /** Username đã gắn với hồ sơ học sinh khác trên LMS. */
+  | 'HANDLE_LINKED_IN_LMS';
+
+export interface StudentUniojBackfillRow {
+  studentId: string;
+  fullName: string | null;
+  username: string | null;
+  /** Chạy thử: `link` | `skip`. Chạy thật: `linked` | `skip` | `failed`. */
+  action: 'link' | 'skip' | 'linked' | 'failed';
+  skipReason?: StudentUniojBackfillSkipReason;
+  /** Chạy thử: quyền OJ LMS sẽ gửi sau khi ghép (role + lớp OJ do LMS quản lý). */
+  access?: {
+    role_active: boolean;
+    organization_ids: number[];
+    leave_all_organizations: boolean;
+  };
+  /** Chạy thật: `false` = cặp này đã gắn sẵn trên UNIOJ từ trước. */
+  created?: boolean;
+  /** Chạy thật, lỗi: mã HTTP + thông báo LMS. */
+  error?: { status: number; message: string };
+}
+
+export interface StudentUniojBackfillResult {
+  dryRun: boolean;
+  /** Công tắc đồng bộ quyền đang bật: ghép xong sẽ có lệnh `sync_access` trong hàng đợi. */
+  accessSyncEnabled: boolean;
+  summary: Record<StudentUniojBackfillRow['action'], number>;
+  rows: StudentUniojBackfillRow[];
 }
 
 /** 16/11: bật/tắt cờ «Email đã xác thực» của tài khoản học sinh. */

@@ -18,6 +18,11 @@ export type StudentAdminCapabilities = {
   isCustomerCareReadOnlyView: boolean;
   canManageStudent: boolean;
   canEditStudentProfile: boolean;
+  /**
+   * 12/2026: sửa Lịch thi / Thành tích / Feedback (ảnh) trên trang chi tiết học sinh —
+   * Admin, Trưởng phòng Sale & CSKH, và CSKH (backend giới hạn CSKH ở học sinh mình chăm sóc).
+   */
+  canEditStudentExamsAchievementsAndGallery: boolean;
   canManageCustomerCareAssignment: boolean;
   canCreateWalletQr: boolean;
   canDirectlyAdjustWallet: boolean;
@@ -26,8 +31,16 @@ export type StudentAdminCapabilities = {
   canEditStudentClassTuition: boolean;
   canViewWalletHistory: boolean;
   canDeleteStudent: boolean;
-  /** 15/11: Trưởng phòng Sale & CSKH tạo học sinh kèm tài khoản (`POST /users/student`). */
+  /**
+   * Tạo học sinh kèm tài khoản (`POST /users/student`) trên trang Học sinh.
+   * 15/11: Trưởng phòng Sale & CSKH; 12/2026: thêm Admin và CSKH (khớp quyền backend).
+   */
   canCreateStudent: boolean;
+  /**
+   * Form tạo học sinh: `customerCare` = CSKH thuần (backend tự gán người tạo làm Người chăm sóc),
+   * `saleCsHead` = Admin / Trưởng phòng (tuỳ chọn gán Người chăm sóc).
+   */
+  createStudentVariant: "customerCare" | "saleCsHead";
 };
 
 export type UserAdminCapabilities = {
@@ -123,6 +136,8 @@ export const LESSON_MANAGEMENT_ROUTE_PREFIXES = [
 export const STRICT_ADMIN_ROUTE_PREFIXES = [
   "/admin/wallet-direct-topup-requests",
   "/admin/surveys",
+  "/admin/survey-deadline-extensions",
+  "/admin/lesson-task-progress-reports",
   // #269: Dashboard (kể cả /admin/dashboard/statistics), Báo cáo tháng,
   // Thống kê học sinh chỉ Admin.
   "/admin/dashboard",
@@ -258,6 +273,7 @@ export function resolveStudentAdminCapabilities(
       isStaffRoute && !access.isAssistant && access.isCustomerCare,
     canManageStudent,
     canEditStudentProfile,
+    canEditStudentExamsAchievementsAndGallery: canEditStudentProfile,
     canManageCustomerCareAssignment: access.isAdmin || access.isAssistant,
     canCreateWalletQr:
       access.isAdmin || access.isAssistant || isCustomerCareStaff,
@@ -271,7 +287,8 @@ export function resolveStudentAdminCapabilities(
     // Quyết định 13/11: Kế toán thu xem lịch sử ví để đối soát (chỉ xem).
     canViewWalletHistory: canManageStudent || access.isAccountantIncome,
     canDeleteStudent: access.isAdmin || access.isAssistant,
-    canCreateStudent: access.isAssistant,
+    canCreateStudent: canManageStudent || isCustomerCareStaff,
+    createStudentVariant: canManageStudent ? "saleCsHead" : "customerCare",
   };
 }
 

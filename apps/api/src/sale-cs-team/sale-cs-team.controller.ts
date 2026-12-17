@@ -50,6 +50,11 @@ import {
   UpdateSaleCsTeamRolesDto,
 } from 'src/dtos/sale-cs-team.dto';
 import { SetAccountHandleDto } from 'src/dtos/user.dto';
+import {
+  CreateManagedBonusDto,
+  UpdateManagedBonusDto,
+} from 'src/dtos/bonus.dto';
+import { BonusService } from 'src/bonus/bonus.service';
 import { SaleCsTeamService } from './sale-cs-team.service';
 
 const FORBIDDEN_NOT_HEAD = 'Không phải Trưởng phòng Sale & CSKH đang active.';
@@ -70,6 +75,7 @@ export class SaleCsTeamController {
   constructor(
     private readonly saleCsTeamService: SaleCsTeamService,
     private readonly achievementService: AchievementService,
+    private readonly bonusService: BonusService,
   ) {}
 
   @Get('members')
@@ -339,9 +345,9 @@ export class SaleCsTeamController {
 
   @Get('members/:staffId/bonuses')
   @ApiOperation({
-    summary: 'Trưởng phòng: thưởng của thành viên (có số tiền, chỉ đọc)',
+    summary: 'Trưởng phòng: thưởng của thành viên (có số tiền)',
     description:
-      'Tạo/sửa/thanh toán thưởng vẫn chỉ Admin và Kế toán chi qua /bonuses.',
+      'Thêm/sửa/xoá thưởng/phạt chờ thanh toán qua POST/PATCH/DELETE cùng prefix; thanh toán vẫn chỉ Admin và Kế toán chi.',
   })
   @ApiParam({ name: 'staffId', description: 'Staff id (UNISTAFF-…)' })
   @ApiResponse({ status: 200, description: 'Danh sách thưởng.' })
@@ -354,6 +360,112 @@ export class SaleCsTeamController {
     @Query() query: SaleCsTeamMonthQueryDto,
   ) {
     return this.saleCsTeamService.listBonuses(user, staffId, query);
+  }
+
+  @Post('members/:staffId/bonuses')
+  @ApiOperation({
+    summary: 'Trưởng phòng Sale & CSKH: thêm thưởng/phạt cho nhân sự dưới cấp',
+    description:
+      'Số âm = phạt. Người nhận lấy từ URL, trạng thái luôn «Chờ thanh toán» (thanh toán vẫn do Admin / Kế toán chi). Ghi action_history.',
+  })
+  @ApiParam({ name: 'staffId', description: 'Staff id (UNISTAFF-…)' })
+  @ApiBody({ type: CreateManagedBonusDto })
+  @ApiResponse({ status: 201, description: 'Khoản thưởng đã tạo.' })
+  @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Không phải Trưởng phòng, hoặc nhân sự là chính mình / Admin / trưởng / ngoài đội.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy nhân sự / khoản thưởng.',
+  })
+  async createBonus(
+    @CurrentUser() user: JwtPayload,
+    @Param('staffId', new ParseStaffIdPipe()) staffId: string,
+    @Body() data: CreateManagedBonusDto,
+  ) {
+    const targetId = await this.saleCsTeamService.assertCanManageBonuses(
+      user,
+      staffId,
+    );
+    return this.bonusService.createManagedBonus(targetId, data, {
+      userId: user.id,
+      userEmail: user.email,
+      roleType: user.roleType,
+    });
+  }
+
+  @Patch('members/:staffId/bonuses/:bonusId')
+  @ApiOperation({
+    summary: 'Trưởng phòng Sale & CSKH: sửa thưởng/phạt chờ thanh toán',
+    description:
+      'Chỉ khoản còn «Chờ thanh toán» và thuộc đúng nhân sự trên URL. Không đổi người nhận / trạng thái.',
+  })
+  @ApiParam({ name: 'staffId', description: 'Staff id (UNISTAFF-…)' })
+  @ApiParam({ name: 'bonusId', description: 'Bonus id' })
+  @ApiBody({ type: UpdateManagedBonusDto })
+  @ApiResponse({ status: 200, description: 'Khoản thưởng sau khi sửa.' })
+  @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Không phải Trưởng phòng, hoặc nhân sự là chính mình / Admin / trưởng / ngoài đội. Hoặc khoản đã thanh toán.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy nhân sự / khoản thưởng.',
+  })
+  async updateBonus(
+    @CurrentUser() user: JwtPayload,
+    @Param('staffId', new ParseStaffIdPipe()) staffId: string,
+    @Param('bonusId', new ParseUUIDPipe({ version: '4' })) bonusId: string,
+    @Body() data: UpdateManagedBonusDto,
+  ) {
+    const targetId = await this.saleCsTeamService.assertCanManageBonuses(
+      user,
+      staffId,
+    );
+    return this.bonusService.updateManagedBonus(targetId, bonusId, data, {
+      userId: user.id,
+      userEmail: user.email,
+      roleType: user.roleType,
+    });
+  }
+
+  @Delete('members/:staffId/bonuses/:bonusId')
+  @ApiOperation({
+    summary: 'Trưởng phòng Sale & CSKH: xoá thưởng/phạt chờ thanh toán',
+    description:
+      'Chỉ khoản còn «Chờ thanh toán» và thuộc đúng nhân sự trên URL. Ghi action_history.',
+  })
+  @ApiParam({ name: 'staffId', description: 'Staff id (UNISTAFF-…)' })
+  @ApiParam({ name: 'bonusId', description: 'Bonus id' })
+  @ApiResponse({ status: 200, description: 'Đã xoá.' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Không phải Trưởng phòng, hoặc nhân sự là chính mình / Admin / trưởng / ngoài đội. Hoặc khoản đã thanh toán.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy nhân sự / khoản thưởng.',
+  })
+  async deleteBonus(
+    @CurrentUser() user: JwtPayload,
+    @Param('staffId', new ParseStaffIdPipe()) staffId: string,
+    @Param('bonusId', new ParseUUIDPipe({ version: '4' })) bonusId: string,
+  ) {
+    const targetId = await this.saleCsTeamService.assertCanManageBonuses(
+      user,
+      staffId,
+    );
+    return this.bonusService.deleteManagedBonus(targetId, bonusId, {
+      userId: user.id,
+      userEmail: user.email,
+      roleType: user.roleType,
+    });
   }
 
   @Patch('members/:staffId/roles')

@@ -159,14 +159,34 @@ describe("Trang quản trị mặc định đóng (#267)", () => {
     expect(caps.canDirectlyAdjustWallet).toBe(false);
   });
 
-  it("Tạo học sinh trên trang Học sinh: chỉ Trưởng phòng Sale & CSKH (15/11)", () => {
-    expect(
-      resolveStudentAdminCapabilities(staffProfile(["sale_customer_care_head"]), "/staff")
-        .canCreateStudent,
-    ).toBe(true);
-    for (const roles of [["customer_care"], ["accountant_income"], ["training_head"]]) {
+  it("Tạo học sinh trên trang Học sinh: Admin, Trưởng phòng Sale & CSKH, CSKH (12/2026)", () => {
+    const admin = resolveStudentAdminCapabilities(staffProfile(["admin"]));
+    expect(admin.canCreateStudent).toBe(true);
+    expect(admin.createStudentVariant).toBe("saleCsHead");
+    const head = resolveStudentAdminCapabilities(staffProfile(["sale_customer_care_head"]), "/staff");
+    expect(head.canCreateStudent).toBe(true);
+    expect(head.createStudentVariant).toBe("saleCsHead");
+    const cskh = resolveStudentAdminCapabilities(staffProfile(["customer_care"]), "/staff");
+    expect(cskh.canCreateStudent).toBe(true);
+    expect(cskh.createStudentVariant).toBe("customerCare");
+    for (const roles of [["accountant_income"], ["training_head"]]) {
       expect(
         resolveStudentAdminCapabilities(staffProfile(roles), "/staff").canCreateStudent,
+      ).toBe(false);
+    }
+  });
+
+  it("12/2026: CSKH sửa Lịch thi / Thành tích / Feedback trên trang chi tiết học sinh", () => {
+    for (const roles of [["customer_care"], ["sale_customer_care_head"], ["admin"]]) {
+      expect(
+        resolveStudentAdminCapabilities(staffProfile(roles), "/staff")
+          .canEditStudentExamsAchievementsAndGallery,
+      ).toBe(true);
+    }
+    for (const roles of [["accountant_income"], ["accountant_expense"], ["training_head"]]) {
+      expect(
+        resolveStudentAdminCapabilities(staffProfile(roles), "/staff")
+          .canEditStudentExamsAchievementsAndGallery,
       ).toBe(false);
     }
   });

@@ -1,5 +1,6 @@
 import type { AudioRef } from "./audio-asset.dto";
 import type {
+  QuestionSkillDto,
   QuestionTypeDto,
   QuestionTypeValue,
   TrueFalseLabelStyleDto,
@@ -91,6 +92,8 @@ export interface QuestionLinkQuestion {
   courseId: string;
   moduleId: string;
   difficultyLevelId: string;
+  /** Kỹ năng (JP) — form sửa câu từ màn xếp đề cần để giữ giá trị. */
+  skills?: QuestionSkillDto[];
   type: QuestionTypeDto;
   content: string;
   options: string[] | null;
@@ -99,8 +102,14 @@ export interface QuestionLinkQuestion {
   explanation: string | null;
   answerGuide: string | null;
   essayInputSize?: "short" | "long" | null;
+  /** Giới hạn ký tự câu trả lời tự luận (JP); null = không giới hạn. */
+  essayMaxChars?: number | null;
   tfLabelStyle?: TrueFalseLabelStyleDto | null;
   blankAnswerKey?: string[][] | null;
+  /** Phương án từng ô (câu điền ô trống dạng trắc nghiệm); null = tự gõ. */
+  blankChoices?: string[][] | null;
+  /** Giải thích riêng từng ô (câu điền vào ô trống); null = không có. */
+  blankExplanations?: string[] | null;
   /** Tư liệu dùng chung (JP); null = câu đứng riêng. */
   sharedMaterialId?: string | null;
   /** Vị trí trong bộ — trong tiết, câu của bộ theo thứ tự này. */
@@ -115,10 +124,21 @@ export interface QuestionLink {
   id: string;
   lessonId: string;
   questionId: string;
+  /** Câu lớn chứa câu này (là một ý); null = câu đứng riêng. Hồ sơ JP. */
+  compoundId?: string | null;
   order: number | null;
   points: number | null;
+  /** Điểm tuyệt đối câu/ý khi tiết có tổng điểm (JP), đơn vị 1/100 điểm. */
+  score?: number | null;
   slot: QuestionSlotDto;
   question: QuestionLinkQuestion;
+}
+
+/** PUT /lessons/:id/questions/scoring — đơn vị 1/100 điểm, Σ score = totalPoints. */
+export interface LessonScoringPayload {
+  /** null = tắt, tiết quay về chia 100 theo trọng số. */
+  totalPoints: number | null;
+  scores: { linkId: string; score: number }[];
 }
 
 export interface QuestionLinkSummary {
@@ -126,6 +146,10 @@ export interface QuestionLinkSummary {
   totalPoints: number;
   /** Tổng trọng số (null tính là 1) — hồ sơ JP. */
   totalWeight: number;
+  /** Tổng điểm gia sư đặt cho tiết (JP), đơn vị 1/100 điểm; null = chia 100 theo trọng số. */
+  customTotalPoints: number | null;
+  /** Σ điểm từng câu (null = 0), đơn vị 1/100 điểm. Lệch tổng = cần đặt lại. */
+  scoreSum: number;
   /** Lý do đề sai form nhóm tự chọn (IT); null khi hợp lệ. */
   formWarning: string | null;
 }
@@ -135,7 +159,36 @@ export interface CreateQuestionLinkPayload {
   order?: number | null;
   points?: number | null;
   slot?: QuestionSlotDto;
+  /** Thêm làm ý của câu lớn này (JP); `points` là trọng số ý trong câu lớn. */
+  compoundId?: string;
 }
+
+/** Câu lớn (CONTEXT.md): yêu cầu chung + các ý, trong một tiết. Hồ sơ JP. */
+export interface CompoundQuestionDto {
+  id: string;
+  lessonId: string;
+  /** Yêu cầu chung (HTML chữ có định dạng). */
+  prompt: string;
+  order: number;
+  /** Trọng số trong tiết thực hành (null = 1); ôn nhẹ luôn null. */
+  points: number | null;
+}
+
+export interface CompoundQuestionPayload {
+  prompt?: string;
+  points?: number | null;
+}
+
+/** Câu lớn mà một câu (ý) thuộc về, kèm yêu cầu chung — để hiển thị. */
+export interface CompoundRefDto {
+  id: string;
+  prompt: string;
+}
+
+/** Một mục ở cấp ngoài cùng của bố cục tiết: câu (lẻ / của bộ) hoặc câu lớn. */
+export type LessonLayoutItemDto =
+  | { questionId: string }
+  | { compoundId: string; questionIds: string[] };
 
 export interface UpdateQuestionLinkPayload {
   order?: number | null;
@@ -148,6 +201,11 @@ export interface LessonQuizQuestion {
   lessonId: string;
   questionId: string;
   order: number;
+  /** Câu lớn chứa câu (ý); null = câu đứng riêng. Hồ sơ JP. */
+  compoundId?: string | null;
+  /** Nhãn hiển thị theo bố cục tiết: "3", "4.1". */
+  label?: string;
+  compound?: CompoundRefDto | null;
   question: {
     id: string;
     type: QuestionTypeValue;
@@ -159,10 +217,16 @@ export interface LessonQuizQuestion {
     answerGuide: string | null;
     /** Kiểu ô tự luận (JP): short = một dòng, long/null = nhiều dòng. */
     essayInputSize?: "short" | "long" | null;
+    /** Giới hạn ký tự câu trả lời tự luận (JP); null = không giới hạn. */
+    essayMaxChars?: number | null;
     /** Kiểu nhãn Câu Đúng/Sai (JP); null = ○/×. */
     tfLabelStyle?: TrueFalseLabelStyleDto | null;
     /** Đáp án hợp lệ từng ô — học sinh làm bài nhận null. */
     blankAnswerKey?: string[][] | null;
+    /** Phương án từng ô (câu điền ô trống dạng trắc nghiệm); null = tự gõ. */
+    blankChoices?: string[][] | null;
+    /** Giải thích riêng từng ô (câu điền vào ô trống); null = không có. */
+    blankExplanations?: string[] | null;
     /** Số ô trống (câu điền vào ô trống). */
     blankCount?: number | null;
     /** Audio nhúng (JP): signed URL ngắn hạn. */
@@ -173,6 +237,9 @@ export interface LessonQuizQuestion {
       content: string;
       audioUrl?: string | null;
     } | null;
+    /** Bộ câu hỏi của câu + vị trí trong bộ (xếp khối bộ). */
+    sharedMaterialId?: string | null;
+    setPosition?: number | null;
   };
 }
 
@@ -181,6 +248,9 @@ export interface LessonQuizAnswer {
   lessonId: string;
   questionId: string;
   studentId: string;
+  /** Nhãn hiển thị theo bố cục tiết ("3", "4.1"); null = câu đã gỡ khỏi tiết. */
+  label?: string | null;
+  compound?: CompoundRefDto | null;
   choiceIndex: number | null;
   essayAnswer: string | null;
   tfChoices?: TrueFalseChoices | null;
@@ -199,10 +269,16 @@ export interface LessonQuizAnswer {
     answerGuide: string | null;
     /** Kiểu ô tự luận (JP): short = một dòng, long/null = nhiều dòng. */
     essayInputSize?: "short" | "long" | null;
+    /** Giới hạn ký tự câu trả lời tự luận (JP); null = không giới hạn. */
+    essayMaxChars?: number | null;
     /** Kiểu nhãn Câu Đúng/Sai (JP); null = ○/×. */
     tfLabelStyle?: TrueFalseLabelStyleDto | null;
     /** Đáp án hợp lệ từng ô — học sinh làm bài nhận null. */
     blankAnswerKey?: string[][] | null;
+    /** Phương án từng ô (câu điền ô trống dạng trắc nghiệm); null = tự gõ. */
+    blankChoices?: string[][] | null;
+    /** Giải thích riêng từng ô (câu điền vào ô trống); null = không có. */
+    blankExplanations?: string[] | null;
     /** Số ô trống (câu điền vào ô trống). */
     blankCount?: number | null;
     /** Audio nhúng (JP): signed URL ngắn hạn. */

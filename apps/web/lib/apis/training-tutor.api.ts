@@ -1,3 +1,4 @@
+import type { ManagedBonusPayload } from "@/dtos/bonus.dto";
 import type {
   StaffTrainingRolesResult,
   TrainingTutorAccountStatusResult,
@@ -106,7 +107,7 @@ export async function updateStaffTrainingRoles(
   return response.data;
 }
 
-/** Thưởng của cấp dưới — chỉ xem (#278). */
+/** Thưởng của cấp dưới (#278). */
 export async function listTrainingTutorBonuses(
   id: string,
   month: string,
@@ -116,6 +117,31 @@ export async function listTrainingTutorBonuses(
     { params: month ? { month } : {} },
   );
   return response.data;
+}
+
+/** Thêm thưởng/phạt (chờ thanh toán) cho nhân sự dưới cấp. */
+export async function createTrainingTutorBonus(
+  id: string,
+  payload: ManagedBonusPayload,
+): Promise<void> {
+  await api.post(tutorPath(id, "/bonuses"), payload);
+}
+
+/** Sửa thưởng/phạt còn chờ thanh toán. */
+export async function updateTrainingTutorBonus(
+  id: string,
+  bonusId: string,
+  payload: Partial<ManagedBonusPayload>,
+): Promise<void> {
+  await api.patch(`${tutorPath(id, "/bonuses")}/${encodeURIComponent(bonusId)}`, payload);
+}
+
+/** Xoá thưởng/phạt còn chờ thanh toán. */
+export async function deleteTrainingTutorBonus(
+  id: string,
+  bonusId: string,
+): Promise<void> {
+  await api.delete(`${tutorPath(id, "/bonuses")}/${encodeURIComponent(bonusId)}`);
 }
 
 export async function updateTrainingTutorProfile(

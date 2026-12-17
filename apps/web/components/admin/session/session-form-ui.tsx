@@ -9,6 +9,7 @@ import type {
 } from "@/dtos/session.dto";
 import { CONTENT_LIMITS } from "@/dtos/content-limits";
 import { formatCurrency } from "@/lib/class.helpers";
+import { Badge } from "@/components/ui/badge";
 import { MoneyInput } from "@/components/ui/MoneyInput";
 import { DateInput } from "@/components/ui/DateInput";
 import { Switch } from "@/components/ui/switch";
@@ -1119,6 +1120,8 @@ export type SessionAttendanceEditorItem = {
   review: StudentReviewFormValue;
   tuitionFee: string;
   defaultTuitionFee: number | null;
+  /** HS đã có điểm danh ở buổi này nhưng nay không còn học lớp. */
+  leftClass?: boolean;
 };
 
 type SessionAttendanceEditorProps = {
@@ -1167,6 +1170,7 @@ export function SessionAttendanceEditor({
           key={item.studentId}
           studentId={item.studentId}
           fullName={item.fullName}
+          leftClass={item.leftClass}
           status={item.status}
           review={item.review}
           namePrefix={`${namePrefix}-${item.studentId}`}
@@ -1200,6 +1204,7 @@ export function SessionAttendanceEditor({
 type SessionStudentAttendanceCommentRowProps = {
   studentId: string;
   fullName: string;
+  leftClass?: boolean;
   status: SessionAttendanceStatus;
   review: StudentReviewFormValue;
   namePrefix: string;
@@ -1226,6 +1231,7 @@ type SessionStudentAttendanceCommentRowProps = {
 export function SessionStudentAttendanceCommentRow({
   studentId,
   fullName,
+  leftClass = false,
   status,
   review,
   namePrefix,
@@ -1260,9 +1266,12 @@ export function SessionStudentAttendanceCommentRow({
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-          <p className="min-w-0 break-words text-sm font-semibold text-text-primary" title={fullName}>
-            {fullName}
-          </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <p className="min-w-0 break-words text-sm font-semibold text-text-primary" title={fullName}>
+              {fullName}
+            </p>
+            {leftClass ? <Badge variant="secondary">Đã rời lớp</Badge> : null}
+          </div>
           <AttendanceStatusQuickPick
             namePrefix={namePrefix}
             value={status}

@@ -18,6 +18,7 @@ import {
   parseMoneyInput,
 } from "@/lib/money-input.helpers";
 import { runBackgroundSave } from "@/lib/mutation-feedback";
+import { resolveTrainingManagerRateForSave } from "@/lib/training-manager-rate";
 import { cn } from "@/lib/utils";
 import UpgradedSelect from "@/components/ui/UpgradedSelect";
 import {
@@ -127,7 +128,9 @@ function EditClassTeachersDialog({
   onSaved,
 }: Omit<Props, "open">) {
   const isTrainingHead = variant === "trainingHead";
-  const lockedTeacherId = isTrainingHead ? actorStaffId || null : null;
+  // Trưởng ban không tự thêm / bỏ chính mình (backend 403); lương dòng của mình
+  // thì sửa được (đã bỏ khoá #277 — 13/12/2026).
+  const selfTeacherId = isTrainingHead ? actorStaffId || null : null;
   // Lớp đã kết thúc: backend chặn thêm / bỏ gia sư → chỉ còn giao Quản lý lớp.
   const rosterLocked = isTrainingHead && classDetail.status === "ended";
   const queryClient = useQueryClient();
@@ -173,6 +176,13 @@ function EditClassTeachersDialog({
       ? String(classDetail.trainingManagerRatePercent)
       : "",
   );
+  // Trưởng ban sửa được % trợ cấp quản lý lớp, trừ khi chính mình là Quản lý
+  // lớp (BE `assertNotEditingOwnCompensation`).
+  const managerIsSelf =
+    isTrainingHead &&
+    !!actorStaffId &&
+    (trainingManagerStaffId === actorStaffId ||
+      classDetail.trainingManager?.id === actorStaffId);
 
   const { data: staffSearchResult } = useQuery({
     queryKey: ["staff", "list", { page: 1, limit: 50, search: debouncedTeacherSearch }],
@@ -266,7 +276,6 @@ function EditClassTeachersDialog({
 
     const payItems: StaffOpsClassTeacherPayItem[] = [];
     for (const t of selectedTeachers) {
-      if (t.id === lockedTeacherId) continue;
       const rate = normalizeOperatingDeductionRatePercent(t.operatingDeductionRatePercent);
       const initial = initialById.get(t.id);
       // Gia sư mới thêm: backend đặt % vận hành = 0.
@@ -285,12 +294,32 @@ function EditClassTeachersDialog({
 
     const nextManagerId = trainingManagerStaffId.trim() || null;
     const managerChanged = nextManagerId !== (classDetail.trainingManager?.id ?? null);
+    const initialRate = classDetail.trainingManagerRatePercent ?? null;
+    let nextRate = initialRate;
+    if (!managerIsSelf) {
+      const rateResult = resolveTrainingManagerRateForSave(
+        nextManagerId,
+        trainingManagerRateInput,
+      );
+      if (!rateResult.ok) {
+        toast.error(rateResult.message);
+        return;
+      }
+      nextRate = rateResult.rate;
+    } else if (nextManagerId && !(initialRate != null && initialRate > 0)) {
+      toast.error(
+        "Lớp chưa có % trợ cấp quản lý lớp — nhờ Admin đặt % khi giao chính bạn làm Quản lý lớp.",
+      );
+      return;
+    }
+    const rateChanged = nextRate !== initialRate;
+    const managerOrRateChanged = managerChanged || rateChanged;
 
     if (
       addedIds.length === 0 &&
       removedIds.length === 0 &&
       payItems.length === 0 &&
-      !managerChanged
+      !managerOrRateChanged
     ) {
       onClose();
       return;
@@ -308,10 +337,11 @@ function EditClassTeachersDialog({
         if (payItems.length > 0) {
           await staffOpsApi.updateClassTeacherPay(classDetail.id, { teachers: payItems });
         }
-        if (managerChanged) {
-          // Không gửi % — chỉ Admin sửa % trợ cấp quản lý lớp (#276).
+        if (managerOrRateChanged) {
+          // Gửi kèm % (BE chỉ kiểm phần thật sự đổi; có quản lý thì % > 0).
           await trainingManagerApi.updateClassTrainingManager(classDetail.id, {
             trainingManagerStaffId: nextManagerId,
+            trainingManagerRatePercent: nextRate,
           });
         }
         for (const teacherId of removedIds) {
@@ -353,18 +383,13 @@ function EditClassTeachersDialog({
 
       return payload;
     });
-    const parsedTrainingManagerRate =
-      trainingManagerRateInput.trim() === ""
-        ? null
-        : Number(trainingManagerRateInput.replace(",", "."));
-
-    if (
-      parsedTrainingManagerRate != null &&
-      (!Number.isFinite(parsedTrainingManagerRate) ||
-        parsedTrainingManagerRate < 0 ||
-        parsedTrainingManagerRate > 100)
-    ) {
-      toast.error("Tỷ lệ trợ cấp quản lý lớp phải trong khoảng 0-100%.");
+    const nextManagerId = trainingManagerStaffId.trim() || null;
+    const rateResult = resolveTrainingManagerRateForSave(
+      nextManagerId,
+      trainingManagerRateInput,
+    );
+    if (!rateResult.ok) {
+      toast.error(rateResult.message);
       return;
     }
 
@@ -376,8 +401,8 @@ function EditClassTeachersDialog({
       action: async () => {
         await classApi.updateClassTeachers(classDetail.id, { teachers });
         await trainingManagerApi.updateClassTrainingManager(classDetail.id, {
-          trainingManagerStaffId: trainingManagerStaffId.trim() || null,
-          trainingManagerRatePercent: parsedTrainingManagerRate,
+          trainingManagerStaffId: nextManagerId,
+          trainingManagerRatePercent: rateResult.rate,
         });
       },
       onSuccess: refreshAfterSave,
@@ -387,7 +412,7 @@ function EditClassTeachersDialog({
   const staffList: ReadonlyArray<{ id: string; fullName?: string | null }> =
     (isTrainingHead ? tutorSearchResult?.data : staffSearchResult?.data) ?? [];
   const availableStaff = staffList.filter(
-    (s) => s.id !== lockedTeacherId && !selectedTeachers.some((t) => t.id === s.id),
+    (s) => s.id !== selfTeacherId && !selectedTeachers.some((t) => t.id === s.id),
   );
   const trainingStaffOptions = (trainingManagerSearchResult ?? []).map(
     (staff) => ({
@@ -463,11 +488,11 @@ function EditClassTeachersDialog({
           </p>
           <div className="space-y-3">
             {selectedTeachers.map((t) => {
-              const rowLocked = rosterLocked || t.id === lockedTeacherId;
+              const canRemove = !rosterLocked && t.id !== selfTeacherId;
               return (
               <fieldset
                 key={t.id}
-                disabled={rowLocked}
+                disabled={rosterLocked}
                 className="min-w-0 rounded-2xl border border-border-default bg-bg-surface p-3 shadow-sm disabled:opacity-80"
               >
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(6.5rem,7.5rem)_auto]">
@@ -515,14 +540,8 @@ function EditClassTeachersDialog({
                               ),
                             );
                           }}
-                          placeholder={
-                            classDetail.allowancePerSessionPerStudent == null
-                              ? ""
-                              : moneyInputInitialFromNumber(
-                                  classDetail.allowancePerSessionPerStudent,
-                                )
-                          }
-                          className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
+                          placeholder="Theo lớp"
+                          className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums text-text-primary outline-none placeholder:font-normal placeholder:italic placeholder:text-text-muted"
                         />
                         <span className="shrink-0 text-xs font-medium text-text-muted">VNĐ</span>
                       </div>
@@ -566,8 +585,8 @@ function EditClassTeachersDialog({
                               ),
                             );
                           }}
-                          placeholder={moneyInputInitialFromNumber(classDetail.scaleAmount ?? 0)}
-                          className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
+                          placeholder="Theo lớp"
+                          className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums text-text-primary outline-none placeholder:font-normal placeholder:italic placeholder:text-text-muted"
                         />
                         <span className="shrink-0 text-xs font-medium text-text-muted">VNĐ</span>
                       </div>
@@ -623,7 +642,7 @@ function EditClassTeachersDialog({
                       </div>
                     </div>
                   </label>
-                  {rowLocked ? null : (
+                  {!canRemove ? null : (
                   <button
                     type="button"
                     onClick={() => setSelectedTeachers((prev) => prev.filter((x) => x.id !== t.id))}
@@ -637,11 +656,9 @@ function EditClassTeachersDialog({
                   )}
                 </div>
                 <p className="mt-2 text-xs text-text-muted sm:text-right">
-                  {t.id === lockedTeacherId
-                    ? "Không sửa được lương của chính mình."
-                    : defaultAllowanceLabel
-                      ? `Để trống để dùng ${defaultAllowanceLabel}.`
-                      : "Để trống để dùng trợ cấp mặc định của lớp."}
+                  {defaultAllowanceLabel
+                    ? `Để trống để dùng ${defaultAllowanceLabel}.`
+                    : "Để trống để dùng trợ cấp mặc định của lớp."}
                 </p>
               </fieldset>
               );
@@ -654,8 +671,8 @@ function EditClassTeachersDialog({
               </p>
               <p className="mt-1 text-xs leading-5 text-text-muted">
                 {isTrainingHead
-                  ? "Chọn nhân sự đào tạo phụ trách lớp. Tỷ lệ trợ cấp do Admin đặt."
-                  : "Chọn nhân sự đào tạo phụ trách lớp và cấu hình tỷ lệ trợ cấp theo buổi."}
+                  ? "Chọn nhân sự đào tạo phụ trách lớp và tỷ lệ trợ cấp theo buổi (bắt buộc khi có quản lý). Không sửa được % của chính mình."
+                  : "Chọn nhân sự đào tạo phụ trách lớp và tỷ lệ trợ cấp theo buổi (bắt buộc khi có quản lý)."}
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-end">
@@ -683,9 +700,13 @@ function EditClassTeachersDialog({
                       inputMode="decimal"
                       value={trainingManagerRateInput}
                       onChange={(e) => setTrainingManagerRateInput(e.target.value)}
-                      disabled={isTrainingHead}
-                      title={isTrainingHead ? "Chỉ Admin sửa % trợ cấp quản lý lớp." : undefined}
-                      placeholder={isTrainingHead ? "—" : "VD: 5"}
+                      disabled={managerIsSelf}
+                      title={
+                        managerIsSelf
+                          ? "Không sửa được % trợ cấp quản lý lớp của chính mình."
+                          : undefined
+                      }
+                      placeholder={managerIsSelf ? "—" : "VD: 5"}
                       className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
                     />
                     <span className="shrink-0 text-xs font-medium text-text-muted">%</span>

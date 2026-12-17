@@ -7,7 +7,7 @@ Lớp chia thành hai phần sửa riêng:
 
 Hai route API vẫn tách (quyền khác nhau), nhưng **web** (13/11) sửa cả hai trong **một dialog «Thông tin lớp»** (`EditClassBasicInfoPopup`): người được sửa Học phí lớp (Admin, Trưởng phòng Sale & CSKH) thấy thêm mục **Học phí lớp** cuối dialog; lưu gọi `PATCH /class/:id/basic-info` khi Thông tin lớp đổi rồi `PATCH /class/:id/tuition` khi học phí đổi. Trang chi tiết lớp **không còn** card Học phí lớp. Popup riêng `EditClassTuitionPopup` chỉ còn cho luồng bắt buộc điền trước học sinh đầu tiên (#273). Form học phí dùng chung `components/admin/class/ClassTuitionFields.tsx` (`useClassTuitionForm`).
 
-**Trưởng ban Đào tạo sửa trợ cấp mặc định của lớp trong dialog «Thông tin lớp» (13/11):** dialog hiện thêm **Trợ cấp / HV / buổi**, **Trợ cấp tối đa / buổi**, **Scales** (không có Cách thu học phí). `PATCH /class/:id/basic-info` vẫn chỉ nhận tên / khoá / sĩ số với role trưởng, nên web gửi phần tiền sang `PATCH /staff-ops/classes/:id/teacher-pay` — **chỉ ô đã đổi** (vd `{ "allowance_per_session_per_student": 45000 }`), áp dụng cho buổi tạo sau. Ô chạm lương của chính mình (đang dạy lớp: trợ cấp / HS khi không có trợ cấp riêng, scale khi không có scale riêng, trần luôn) bị khoá kèm ghi chú, khớp `findOwnPayFieldsInTeacherPayUpdate` (`lib/class-teacher-own-pay.ts`). Không có thay đổi backend.
+**Trưởng ban Đào tạo sửa trợ cấp mặc định của lớp trong dialog «Thông tin lớp» (13/11):** dialog hiện thêm **Trợ cấp / HV / buổi**, **Trợ cấp tối đa / buổi**, **Scales** (không có Cách thu học phí). `PATCH /class/:id/basic-info` vẫn chỉ nhận tên / khoá / sĩ số với role trưởng, nên web gửi phần tiền sang `PATCH /staff-ops/classes/:id/teacher-pay` — **chỉ ô đã đổi** (vd `{ "allowance_per_session_per_student": 45000 }`), áp dụng cho buổi tạo sau. Không có thay đổi backend. (13/12/2026: bỏ khoá ô chạm lương của chính mình — xoá `lib/class-teacher-own-pay.ts`; Trưởng ban đang dạy lớp vẫn sửa được cả 3 ô.)
 
 ## Quyền theo route
 
@@ -15,14 +15,16 @@ Hai route API vẫn tách (quyền khác nhau), nhưng **web** (13/11) sửa c�
 |---|---|---|---|---|---|
 | `GET /class`, `GET /class/:id`, `GET /class/:id/students`, `GET /class/:id/makeup-events` | đọc | đọc (#274) | đọc | đọc | đọc |
 | `POST /class` (tạo lớp, #274) | mọi trường | theo phần (xem dưới) | theo phần (xem dưới) | 403 | 403 |
-| `PATCH /class/:id/basic-info` (Thông tin lớp) | sửa | tên, khoá, sĩ số (#274) | tên, khoá, sĩ số (#274) | 403 | 403 |
+| `PATCH /class/:id/basic-info` (Thông tin lớp) | sửa | tên, khoá, sĩ số (#274), trạng thái để mở lại lớp | tên, khoá, sĩ số (#274), trạng thái để mở lại lớp | 403 | 403 |
 | `PATCH /class` (cập nhật tổng quát) | sửa | 403 | 403 | 403 | 403 |
 | `PATCH /class/:id/tuition` (Học phí lớp) | sửa | 403 | sửa | 403 | 403 |
 | `PATCH /class/:id/student-tuition` (học phí riêng học sinh) | sửa | 403 | sửa | sửa | 403 |
 | `PATCH /class/:id/students` (thêm/bớt học sinh, #273) | sửa | 403 | sửa | 403 | 403 |
-| `PATCH /class/:id/pricing-mode`, lịch | sửa | 403 | 403 | 403 | 403 |
+| `PATCH /class/:id/pricing-mode` | sửa | 403 | 403 | 403 | 403 |
+| Lịch lớp: `PATCH /class/:id/schedule`, `POST /class/:id/schedule/google-calendar/resync`, `POST/PATCH/DELETE /class/:id/makeup-events…`, `POST /class/:id/makeup-events/:eventId/google-calendar/resync` | sửa | sửa (mọi lớp) | sửa (mọi lớp) | 403 | 403 |
 | `PATCH /class/:id/teacher-compensation` (lương gia sư theo lớp, follow-up 13/11) | sửa | 403 ở route admin (dùng `PATCH /staff-ops/classes/:id/teacher-pay`) | 403 | 403 | 403 (chỉ xem; kiêm Trưởng ban Đào tạo / Quản lý lớp của lớp → sửa) |
-| `POST /class/:id/end` (kết thúc lớp), `DELETE /class/:id` (xoá lớp) | ✓ | 403 | 403 | 403 | 403 |
+| `POST /class/:id/end` (kết thúc lớp) | ✓ | ✓ (mọi lớp đang chạy) | ✓ (mọi lớp đang chạy) | 403 | 403 |
+| `DELETE /class/:id` (xoá lớp), `POST /class/:id/teachers/:teacherId/stop-teaching` | ✓ | 403 | 403 | 403 | 403 |
 | `GET /staff/options` (tìm gia sư khi tạo lớp) | ✓ | ✓ (#274) | 403 | 403 | ✓ |
 
 ## Tạo lớp và sửa Thông tin lớp theo role (#274)
@@ -34,14 +36,16 @@ Policy: `apps/api/src/class/class-write-field-policy.ts` (`assertCreateClassAllo
 | Thông tin lớp | `name`, `course_id` (môn/loại lớp), `max_students` | ✓ | ✓ | ✓ |
 | Gia sư + Quản lý lớp + lương gia sư | `teacher_ids`, `teachers[]` (trợ cấp riêng, scale riêng, % vận hành), `allowance_per_session_per_student`, `max_allowance_per_session`, `scale_amount`, `training_manager_staff_id` | ✓ | ✓ | 403 |
 | Học phí + học sinh | `student_tuition_per_session`, `student_tuition_per_block`, `tuition_package_total`, `tuition_package_session`, `student_ids` | ✓ | 403 | ✓ |
-| Chỉ Admin | `schedule`, `pricing_mode`, `no_attendance: true`, `status` khác `running` | ✓ | 403 | 403 |
+| Chỉ Admin | `schedule`, `pricing_mode`, `no_attendance: true`, `status` khác `running`, `training_manager_rate_percent` | ✓ | 403 | 403 |
 
 - Người mang cả hai role trưởng được **hợp** hai tập trường.
 - Gửi trường ngoài quyền → `403` liệt kê tên tiếng Việt, vd «Bạn không có quyền tạo lớp với các trường: Học phí, Học sinh.». `undefined`, `null`, mảng rỗng và `no_attendance: false` coi như không gửi.
 - Role khác (Đào tạo/Quản lý lớp, Kế toán, CSKH, gia sư) → `403` «Chỉ Admin, Trưởng ban Đào tạo hoặc Trưởng phòng Sale & CSKH được tạo lớp.».
-- Luật #265: Trưởng ban không tự gán mình làm gia sư (`teacher_ids` / `teachers[].teacher_id`) → `403`. Tự làm Quản lý lớp được (% trợ cấp quản lý lớp vẫn chỉ Admin sửa).
+- Luật #265: Trưởng ban không tự gán mình làm gia sư (`teacher_ids` / `teachers[].teacher_id`) → `403`. Trưởng ban không tự đặt % trợ cấp quản lý lớp cho chính mình (gửi `training_manager_staff_id` = mình kèm `training_manager_rate_percent` → `403`) — muốn tự làm Quản lý lớp thì nhờ Admin.
 - `training_manager_staff_id` (mới, chỉ `POST /class`): nhân sự Đào tạo/Trưởng ban/gia sư đang hoạt động (`404` không tồn tại, `400` không hợp lệ); gia sư được gán thì tự cấp role `training` như `PATCH /training-manager/classes/:id`.
-- `PATCH /class/:id/basic-info` cho role trưởng: chỉ `name`, `course_id`, `max_students`; gửi `status`, `no_attendance`, trợ cấp/scale, `content_access_expires_at` → `403`. Cách thu học phí, lịch, Meet: route riêng, chỉ Admin.
+- `training_manager_rate_percent` (05/12, chỉ `POST /class`; **09/12: Admin + Trưởng ban Đào tạo**, trước đó chỉ Admin — #276): % trợ cấp quản lý lớp 0–100, tối đa 2 chữ số thập phân, ghi thẳng `classes.training_manager_rate_percent`. **09/12: bắt buộc > 0 khi gửi `training_manager_staff_id`** — thiếu / `0` → `400` «Phải nhập % trợ cấp quản lý lớp (lớn hơn 0) khi giao Quản lý lớp.» (`assertTrainingManagerRateRequired`). Lý do: lớp có Quản lý lớp mà % trống thì mọi buổi tạo trong lúc đó có snapshot QLL rỗng, quản lý không nhận trợ cấp (VIP24 JP, BASIC 25 IT) và đặt % sau **không** tính lại buổi cũ. Trưởng phòng Sale & CSKH gửi → `403`. Web: ô % hiện cho Admin + Trưởng ban, khoá khi chưa chọn Quản lý lớp / khi Trưởng ban chọn chính mình, thiếu % → toast.
+- `PATCH /class/:id/basic-info` cho role trưởng: chỉ `name`, `course_id`, `max_students`, `status`; gửi `no_attendance`, trợ cấp/scale, `content_access_expires_at` → `403`. `status` dùng để **Mở lại lớp** (`ended → running`); `running → ended` qua route này vẫn `400` (phải dùng `POST /class/:id/end`). Mở lại không khôi phục roster/gia sư/lịch đã đóng. Cách thu học phí, Meet: chỉ Admin. Lịch lớp: route riêng, Admin + hai role trưởng.
+- `POST /class/:id/end`, `PATCH /class/:id/schedule`: response lọc học phí/lương gia sư/số dư ví theo người xem như các route đọc.
 - Response tạo lớp / basic-info lọc theo người xem như các route đọc.
 - Hạn chế: Trưởng ban Đào tạo không tạo được lớp thuộc khoá trọn gói (`one_time`) vì khoá đó bắt buộc học phí, mà học phí ngoài quyền.
 
@@ -71,15 +75,15 @@ Route staff-ops (gia sư / quản lý lớp) vẫn dùng `resolveAccountantFinan
 
 | Route | Admin | Quản lý lớp (lớp mình) | Trưởng ban Đào tạo | Trưởng phòng | Kế toán thu/chi |
 |---|---|---|---|---|---|
-| `PATCH /class/:id/training-manager` — đổi `%` | sửa | 403 | 403 | 403 | 403 |
+| `PATCH /class/:id/training-manager` — đổi `%` | sửa | 403 | sửa (09/12), trừ lớp mình là Quản lý lớp | 403 | 403 |
 | `PATCH /class/:id/training-manager` — giao / gỡ Quản lý lớp | sửa | 403 | sửa, **mọi lớp** (#277) | 403 | 403 |
-| `PATCH /training-manager/staff/:staffId/sessions/:sessionId/rate` | sửa | 403 | 403 | 403 | 403 |
+| `PATCH /training-manager/staff/:staffId/sessions/:sessionId/rate` | sửa | 403 | sửa (09/12), trừ `staffId` = mình | 403 | 403 |
 | `PATCH /staff-ops/classes/:id/teacher-pay`, thêm / cho nghỉ gia sư | sửa | sửa, trừ phần của mình | sửa, **mọi lớp**, trừ phần của mình (#277) | 403 | 403 |
 
 - Gửi lại `%` hiện tại (không đổi) không bị chặn — kiểm theo giá trị thật sự đổi.
 - «Phần của mình» với Quản lý lớp kiêm gia sư đang dạy lớp: dòng `teachers[]` của mình; `allowance_per_session_per_student` khi không có trợ cấp riêng; `scale_amount` khi không có scale riêng; `max_allowance_per_session` luôn → `403`.
-- #277: `canManageClassTeachersAndPay` (`staff-ops/staff-operations-access.service.ts`) = Admin ∪ Quản lý lớp của lớp ∪ Trưởng ban Đào tạo; `canAssignClassManager` (`training-manager/class-manager-allowance-policy.ts`) = Admin ∪ Trưởng ban Đào tạo. `canEditClassManagerAllowanceRate` giữ chỉ Admin. Trưởng ban được tự nhận làm Quản lý lớp (như khi tạo lớp ở #274) vì % do Admin đặt; tự thêm mình làm gia sư / tự cho mình nghỉ / sửa lương của mình → `403`.
-- Thông báo `403`: «Chỉ Admin hoặc Trưởng ban Đào tạo được giao / gỡ Quản lý lớp.», «Chỉ Admin, Trưởng ban Đào tạo hoặc Quản lý lớp (Đào Tạo) mới được chỉnh gia sư và lương gia sư của lớp này.», «Không được tự chỉnh lương của chính mình: …».
+- #277: `canManageClassTeachersAndPay` (`staff-ops/staff-operations-access.service.ts`) = Admin ∪ Quản lý lớp của lớp ∪ Trưởng ban Đào tạo; `canAssignClassManager` (`training-manager/class-manager-allowance-policy.ts`) = Admin ∪ Trưởng ban Đào tạo. `canEditClassManagerAllowanceRate` = Admin ∪ Trưởng ban Đào tạo (09/12, trước đó chỉ Admin); `assertCanEditClassManagerAllowanceRate(actor, managerStaffIds)` chặn non-Admin sửa % khi mình là Quản lý lớp (cũ hoặc mới) — `assertNotEditingOwnCompensation`. **Có Quản lý lớp thì % phải > 0** (`assertTrainingManagerRateRequired`, tính trên giá trị cuối sau khi áp body + giá trị hiện tại): giao quản lý với % trống/0, giao vào lớp đang % trống mà không gửi %, hay xoá % khi lớp còn quản lý → `400`. Gỡ quản lý (`null`) không cần %. Trưởng ban giao chính mình vào lớp đã có % > 0 vẫn được (% không đổi); lớp chưa có % thì phải nhờ Admin. Tự thêm mình làm gia sư / tự cho mình nghỉ / sửa lương của mình → `403`.
+- Thông báo `403`: «Chỉ Admin hoặc Trưởng ban Đào tạo được giao / gỡ Quản lý lớp.», «Chỉ Admin, Trưởng ban Đào tạo hoặc Quản lý lớp (Đào Tạo) mới được chỉnh gia sư và lương gia sư của lớp này.». (Thông báo «Không được tự chỉnh lương của chính mình: …» của `teacher-pay` đã bỏ từ 13/12/2026.)
 
 ## Thêm/bớt học sinh (#273)
 
@@ -144,7 +148,7 @@ Vào lại lớp: các đường vào lại reset `custom_*` về `null` rồi c
 
 Backfill: migration dữ liệu `20261116090000_lock_one_time_student_packages` (gói + số buổi) và `20261116100000_derive_one_time_locked_per_session` (suy ra học phí riêng / buổi cho hàng đã chốt còn thiếu) — xem `docs/Database Schema.md`.
 
-**Lương gia sư theo lớp.** Mọi đường ghi định mức lương gia sư theo lớp (trợ cấp/HS, scale, % vận hành, trần, mức riêng gia sư) chỉ cho Admin, Trưởng ban Đào tạo, Quản lý lớp của lớp: `PATCH /class/:id/teacher-compensation` (`resolveClassTeacherManagerScope`), `PATCH /staff/:id/class-teachers/:classId/operating-deduction` (`assertCanSetClassTeacherPay`), `/staff-ops/classes/:id/teacher-pay`. Kế toán chi giữ trên allowlist route để người kiêm role vào được, nhưng thuần Kế toán chi → `403` «Chỉ Admin, Trưởng ban Đào tạo hoặc Quản lý lớp của lớp này mới được sửa lương gia sư theo lớp. Kế toán chi chỉ xem.». Không tự sửa lương của chính mình (`assertActorNotEditingOwnCompensation`) giữ nguyên.
+**Lương gia sư theo lớp.** Mọi đường ghi định mức lương gia sư theo lớp (trợ cấp/HS, scale, % vận hành, trần, mức riêng gia sư) chỉ cho Admin, Trưởng ban Đào tạo, Quản lý lớp của lớp: `PATCH /class/:id/teacher-compensation` (`resolveClassTeacherManagerScope`), `PATCH /staff/:id/class-teachers/:classId/operating-deduction` (`assertCanSetClassTeacherPay`), `/staff-ops/classes/:id/teacher-pay`. Kế toán chi giữ trên allowlist route để người kiêm role vào được, nhưng thuần Kế toán chi → `403` «Chỉ Admin, Trưởng ban Đào tạo hoặc Quản lý lớp của lớp này mới được sửa lương gia sư theo lớp. Kế toán chi chỉ xem.». Không tự sửa lương của chính mình (`assertActorNotEditingOwnCompensation`) giữ nguyên ở `teacher-compensation` / `operating-deduction`; riêng `/staff-ops/classes/:id/teacher-pay` **không** chặn từ 13/12/2026 (Quản lý lớp / Trưởng ban sửa được dòng của mình).
 
 **Số dư ví học sinh.** Trên route `/class`, `accountBalance` của học sinh (cấp dòng và `student.accountBalance`) chỉ trả cho Admin, Trưởng phòng Sale & CSKH, Kế toán thu, Kế toán chi (hợp quyền). Trưởng ban Đào tạo / Ban Đào tạo không nhận — áp `GET /class/:id`, `GET /class/:id/students` và response của các route ghi lớp. Route staff-ops giữ luật cũ (teacher / training_manager / training_head bỏ ví).
 

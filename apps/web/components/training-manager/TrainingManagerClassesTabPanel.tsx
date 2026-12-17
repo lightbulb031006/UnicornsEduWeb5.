@@ -479,10 +479,14 @@ export default function TrainingManagerClassesTabPanel({
     fullProfile?.roleType === "admin" ||
     staffRoles.includes("accountant_expense") ||
     staffRoles.includes("admin");
-  // #276: % trợ cấp quản lý lớp chỉ Admin sửa (BE
-  // `assertCanEditClassManagerAllowanceRate`).
-  const canEditRate =
+  // % trợ cấp quản lý lớp: Admin + Trưởng ban Đào tạo, trừ % của chính mình
+  // (BE `assertCanEditClassManagerAllowanceRate`).
+  const isAdminActor =
     fullProfile?.roleType === "admin" || staffRoles.includes("admin");
+  const canEditRate =
+    isAdminActor ||
+    (staffRoles.includes("training_head") &&
+      fullProfile?.staffInfo?.id !== staffId);
   const [rateEditTarget, setRateEditTarget] =
     useState<SessionRateEditTarget | null>(null);
 

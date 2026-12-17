@@ -56,6 +56,34 @@ export class SessionService {
     );
   }
 
+  resolveStaffSessionTeacherIdForUser(
+    userId: string,
+    roleType: UserRole,
+    classId: string,
+    requestedTeacherId: string | undefined,
+  ) {
+    return this.sessionCreateService.resolveStaffSessionTeacherIdForUser(
+      userId,
+      roleType,
+      classId,
+      requestedTeacherId,
+    );
+  }
+
+  checkSessionScheduleMatchForStaff(
+    userId: string,
+    roleType: UserRole,
+    classId: string,
+    params: { date: string; startTime?: string; teacherId?: string },
+  ) {
+    return this.sessionCreateService.checkSessionScheduleMatchForStaff(
+      userId,
+      roleType,
+      classId,
+      params,
+    );
+  }
+
   async updateSession(
     data: SessionUpdateDto,
     actor?: ActionHistoryActor,

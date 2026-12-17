@@ -5,7 +5,13 @@ jest.mock('src/staff/staff.service', () => ({
   StaffService: class StaffServiceMock {},
 }));
 
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
 import { StaffRole, UserRole } from '../../generated/enums';
 import { UserService } from './user.service';
 import { ACTIVE_STANDING_TEACHER } from 'src/class/standing-teacher-filter';
@@ -45,6 +51,7 @@ describe('UserService', () => {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     $transaction: jest.fn(),
   };
@@ -346,6 +353,155 @@ describe('UserService', () => {
 
       expect(mockPrisma.staffInfo.findUnique).not.toHaveBeenCalled();
       expect(mockPrisma.customerCareService.upsert).not.toHaveBeenCalled();
+    });
+
+    describe('chọn Người chăm sóc + % + email phụ huynh khi tạo', () => {
+      const headStaff = {
+        id: 'staff-head-1',
+        roles: [StaffRole.sale_customer_care_head],
+        customerCareDefaultProfitPercent: null,
+      };
+      const careStaff = {
+        id: 'staff-care-2',
+        roles: [StaffRole.customer_care],
+        customerCareDefaultProfitPercent: 0.1,
+      };
+      type UpsertArgs = {
+        create: { staffId: string; profitPercent: unknown };
+        update: unknown;
+      };
+      const firstUpsert = () =>
+        (
+          mockPrisma.customerCareService.upsert.mock.calls as [UpsertArgs][]
+        )[0][0];
+      /** staffInfo theo userId (người tạo) hoặc theo id (CSKH được chọn). */
+      const mockStaffLookup = (
+        actorStaff: object | null,
+        byId: Record<string, object> = { [careStaff.id]: careStaff },
+      ) =>
+        mockPrisma.staffInfo.findUnique.mockImplementation(
+          ({ where }: { where: { id?: string; userId?: string } }) =>
+            Promise.resolve(
+              where.userId ? actorStaff : (byId[where.id ?? ''] ?? null),
+            ),
+        );
+
+      it('Trưởng phòng chọn CSKH + 20% → gán đúng người, đúng %, lưu email phụ huynh', async () => {
+        mockStaffLookup(headStaff);
+
+        await service.createStudentUser(
+          {
+            ...payload,
+            parent_email: ' parent@example.com ',
+            customer_care_staff_id: careStaff.id,
+            customer_care_profit_percent: 0.2,
+          },
+          customerCareActor,
+        );
+
+        expect(mockPrisma.studentInfo.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            parentEmail: 'parent@example.com',
+          }) as unknown,
+        });
+        const upsert = firstUpsert();
+        expect(upsert.create).toMatchObject({
+          studentId: 'student-1',
+          staffId: careStaff.id,
+        });
+        expect(String(upsert.create.profitPercent)).toBe('0.2');
+        expect(upsert.update).toEqual({
+          staffId: careStaff.id,
+          profitPercent: upsert.create.profitPercent,
+        });
+      });
+
+      it('chọn CSKH bỏ trống % → dùng % mặc định trên hồ sơ CSKH', async () => {
+        mockStaffLookup(headStaff);
+
+        await service.createStudentUser(
+          { ...payload, customer_care_staff_id: careStaff.id },
+          customerCareActor,
+        );
+
+        expect(firstUpsert().create).toMatchObject({
+          staffId: careStaff.id,
+          profitPercent: 0.1,
+        });
+      });
+
+      it('CSKH thuần chọn người khác hoặc tự đặt % → 403, không tạo tài khoản', async () => {
+        mockStaffLookup({
+          id: 'staff-care-1',
+          roles: [StaffRole.customer_care],
+          customerCareDefaultProfitPercent: 0.15,
+        });
+
+        await expect(
+          service.createStudentUser(
+            { ...payload, customer_care_staff_id: careStaff.id },
+            customerCareActor,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          service.createStudentUser(
+            { ...payload, customer_care_profit_percent: 0.5 },
+            customerCareActor,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(
+          authService.createPendingUserWithVerificationEmail,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('Trưởng phòng tự gán mình kèm % → 403 (không tự sửa thu nhập)', async () => {
+        const selfCare = {
+          id: 'staff-head-1',
+          roles: [StaffRole.sale_customer_care_head, StaffRole.customer_care],
+          customerCareDefaultProfitPercent: 0.1,
+        };
+        mockStaffLookup(selfCare, { [selfCare.id]: selfCare });
+
+        await expect(
+          service.createStudentUser(
+            {
+              ...payload,
+              customer_care_staff_id: selfCare.id,
+              customer_care_profit_percent: 0.3,
+            },
+            customerCareActor,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(
+          authService.createPendingUserWithVerificationEmail,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('có % mà không chọn CSKH, hoặc chọn người không có vai trò CSKH → 400', async () => {
+        mockStaffLookup(headStaff, {
+          'staff-teacher-1': {
+            id: 'staff-teacher-1',
+            roles: [StaffRole.teacher],
+            customerCareDefaultProfitPercent: null,
+          },
+        });
+
+        await expect(
+          service.createStudentUser(
+            { ...payload, customer_care_profit_percent: 0.2 },
+            customerCareActor,
+          ),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        await expect(
+          service.createStudentUser(
+            { ...payload, customer_care_staff_id: 'staff-teacher-1' },
+            customerCareActor,
+          ),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(
+          authService.createPendingUserWithVerificationEmail,
+        ).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -1457,6 +1613,362 @@ describe('UserService', () => {
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
       expect(actionHistoryService.recordUpdate).not.toHaveBeenCalled();
       expect(authService.invalidateAuthIdentityCache).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('createStudentUser — đồng bộ UNIOJ (instance IT)', () => {
+    const adminActor = {
+      userId: 'admin-1',
+      userEmail: 'admin@example.com',
+      roleType: UserRole.admin,
+    };
+    const payload = {
+      email: 'oj-student@example.com',
+      phone: '0900000001',
+      password: 'secret-pass',
+      accountHandle: 'minh.nguyen',
+      first_name: 'Minh',
+      last_name: 'Nguyễn Văn',
+      province: 'Hồ Chí Minh',
+      birth_year: 2010,
+      class_ids: [] as string[],
+      create_unioj_account: true,
+    };
+    const uniojSync = {
+      enabled: true,
+      assertUsernameFormat: jest.fn(),
+      checkUsername: jest.fn(),
+      provisionAccount: jest.fn<Promise<unknown>, [{ external_id: string }]>(),
+      enqueueAccessSync: jest.fn(),
+    };
+    const moodleSync = {
+      assertCanProvision: jest.fn(),
+      provisionAccount: jest.fn<Promise<unknown>, [{ external_id: string }]>(),
+    };
+    let itService: UserService;
+
+    beforeEach(() => {
+      itService = new UserService(
+        mockPrisma as never,
+        actionHistoryService as never,
+        authService as never,
+        staffService as never,
+        uniojSync as never,
+        undefined,
+        moodleSync as never,
+      );
+      uniojSync.enabled = true;
+      uniojSync.checkUsername.mockResolvedValue({ available: true });
+      moodleSync.assertCanProvision.mockImplementation(() => undefined);
+      authService.createPendingUserWithVerificationEmail.mockResolvedValue({
+        message: 'ok',
+      });
+      mockPrisma.staffInfo.findUnique.mockResolvedValue(null);
+      mockPrisma.studentClass.findMany.mockResolvedValue([]);
+      // provision pre-check: handle + email chưa ai dùng; sau đó user vừa tạo.
+      mockPrisma.user.findUnique.mockReset();
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue({
+          id: 'user-1',
+          email: payload.email,
+          studentInfo: null,
+        });
+      mockPrisma.studentInfo.findUnique.mockResolvedValue(null);
+      // Sinh mã hồ sơ: chưa trùng `id` / `unioj_external_id` nào.
+      mockPrisma.studentInfo.findFirst.mockResolvedValue(null);
+      mockPrisma.studentInfo.create.mockImplementation(
+        ({ data }: { data: { id: string } }) =>
+          Promise.resolve({ id: data.id }),
+      );
+    });
+
+    it('tạo UNIOJ trước, dùng cùng mã học sinh làm external_id và lưu username', async () => {
+      uniojSync.provisionAccount.mockResolvedValue({
+        external_id: 'x',
+        username: 'minh.nguyen',
+        role_active: true,
+        created: true,
+      });
+
+      await itService.createStudentUser(payload, adminActor);
+
+      const [ojInput] = uniojSync.provisionAccount.mock.calls[0];
+      expect(ojInput).toMatchObject({
+        username: 'minh.nguyen',
+        password: 'secret-pass',
+        full_name: 'Nguyễn Văn Minh',
+        province: 'Hồ Chí Minh',
+        birth_year: 2010,
+        email: payload.email,
+      });
+      expect(ojInput.external_id).toMatch(/^UNIST-[0-9a-f]{10}$/);
+      expect(
+        uniojSync.provisionAccount.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        authService.createPendingUserWithVerificationEmail.mock
+          .invocationCallOrder[0],
+      );
+      expect(mockPrisma.studentInfo.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          id: ojInput.external_id,
+          uniojUsername: 'minh.nguyen',
+        }) as unknown,
+      });
+    });
+
+    it('UNIOJ từ chối → không tạo tài khoản LMS', async () => {
+      uniojSync.provisionAccount.mockRejectedValue(
+        new BadRequestException('Tên đăng nhập đã có tài khoản UNIOJ.'),
+      );
+
+      await expect(
+        itService.createStudentUser(payload, adminActor),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(
+        authService.createPendingUserWithVerificationEmail,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('handle đã thuộc tài khoản LMS khác → 400, không gọi UNIOJ', async () => {
+      mockPrisma.user.findUnique.mockReset();
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce({
+          email: 'other@example.com',
+          emailVerified: true,
+        })
+        .mockResolvedValueOnce(null);
+
+      await expect(
+        itService.createStudentUser(payload, adminActor),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(uniojSync.provisionAccount).not.toHaveBeenCalled();
+    });
+
+    it('email đang chờ xác thực mà hồ sơ đã gắn UNIOJ → 409, không gửi lại external_id cũ', async () => {
+      mockPrisma.user.findUnique.mockReset();
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          emailVerified: false,
+          studentInfo: {
+            id: 'UNIST-0123456789',
+            uniojUsername: 'minh2012',
+            uniojExternalId: null,
+            moodleUsername: null,
+          },
+        });
+
+      await expect(
+        itService.createStudentUser(payload, adminActor),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(uniojSync.provisionAccount).not.toHaveBeenCalled();
+    });
+
+    it('email đang chờ xác thực mà hồ sơ đã gắn Moodle → 409 khi chọn tạo Moodle', async () => {
+      mockPrisma.user.findUnique.mockReset();
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          emailVerified: false,
+          studentInfo: {
+            id: 'UNIST-0123456789',
+            uniojUsername: null,
+            uniojExternalId: null,
+            moodleUsername: 'minh2012',
+          },
+        });
+
+      await expect(
+        itService.createStudentUser(
+          {
+            ...payload,
+            create_unioj_account: false,
+            create_moodle_account: true,
+          },
+          adminActor,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(moodleSync.provisionAccount).not.toHaveBeenCalled();
+    });
+
+    it('không chọn tạo tài khoản đối tác → không gọi UNIOJ / Moodle', async () => {
+      // Không chọn gì → không có 2 lần pre-check, chỉ còn lần tìm user vừa tạo.
+      mockPrisma.user.findUnique.mockReset();
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: payload.email,
+        studentInfo: null,
+      });
+      await itService.createStudentUser(
+        { ...payload, create_unioj_account: false },
+        adminActor,
+      );
+      expect(uniojSync.provisionAccount).not.toHaveBeenCalled();
+      expect(moodleSync.provisionAccount).not.toHaveBeenCalled();
+      expect(mockPrisma.studentInfo.create).toHaveBeenCalledWith({
+        data: expect.not.objectContaining({
+          uniojUsername: expect.anything(),
+        }) as unknown,
+      });
+    });
+
+    it('chọn tạo OJ nhưng đồng bộ OJ tắt → 400, không tạo gì', async () => {
+      uniojSync.enabled = false;
+      await expect(
+        itService.createStudentUser(payload, adminActor),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(uniojSync.provisionAccount).not.toHaveBeenCalled();
+      expect(
+        authService.createPendingUserWithVerificationEmail,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('chọn cả hai: kiểm tra username UNIOJ → tạo Moodle → tạo UNIOJ, cùng external_id', async () => {
+      moodleSync.provisionAccount.mockResolvedValue({
+        external_id: 'x',
+        username: 'minh.nguyen',
+        created: true,
+      });
+      uniojSync.provisionAccount.mockResolvedValue({
+        external_id: 'x',
+        username: 'minh.nguyen',
+        created: true,
+      });
+
+      await itService.createStudentUser(
+        { ...payload, create_moodle_account: true },
+        adminActor,
+      );
+
+      const [moodleInput] = moodleSync.provisionAccount.mock.calls[0];
+      const [ojInput] = uniojSync.provisionAccount.mock.calls[0];
+      expect(moodleInput.external_id).toBe(ojInput.external_id);
+      expect(uniojSync.checkUsername.mock.invocationCallOrder[0]).toBeLessThan(
+        moodleSync.provisionAccount.mock.invocationCallOrder[0],
+      );
+      expect(
+        moodleSync.provisionAccount.mock.invocationCallOrder[0],
+      ).toBeLessThan(uniojSync.provisionAccount.mock.invocationCallOrder[0]);
+      expect(mockPrisma.studentInfo.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          id: ojInput.external_id,
+          uniojUsername: 'minh.nguyen',
+          moodleUsername: 'minh.nguyen',
+        }) as unknown,
+      });
+    });
+
+    it('Moodle từ chối → không gọi UNIOJ, không tạo tài khoản LMS', async () => {
+      moodleSync.provisionAccount.mockRejectedValue(
+        new BadRequestException('Tên đăng nhập đã có tài khoản Moodle.'),
+      );
+
+      await expect(
+        itService.createStudentUser(
+          { ...payload, create_moodle_account: true },
+          adminActor,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(uniojSync.provisionAccount).not.toHaveBeenCalled();
+      expect(
+        authService.createPendingUserWithVerificationEmail,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('chọn cả hai mà username UNIOJ đã có → 400 trước khi tạo Moodle', async () => {
+      uniojSync.checkUsername.mockResolvedValue({
+        available: false,
+        message: 'Tên đăng nhập đã có tài khoản UNIOJ.',
+      });
+
+      await expect(
+        itService.createStudentUser(
+          { ...payload, create_moodle_account: true },
+          adminActor,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(moodleSync.provisionAccount).not.toHaveBeenCalled();
+    });
+
+    describe('createUser (trang Users) roleType=student', () => {
+      const userPayload = {
+        email: payload.email,
+        password: payload.password,
+        accountHandle: payload.accountHandle,
+        first_name: payload.first_name,
+        last_name: payload.last_name,
+        roleType: UserRole.student,
+        create_unioj_account: true,
+      };
+
+      it('tạo UNIOJ trước, hồ sơ tự tạo mang đúng external_id + username', async () => {
+        uniojSync.provisionAccount.mockResolvedValue({
+          external_id: 'x',
+          username: 'minh.nguyen',
+          role_active: true,
+          created: true,
+        });
+        const updateUserSpy = jest
+          .spyOn(itService, 'updateUser')
+          .mockResolvedValue({} as never);
+
+        await itService.createUser(userPayload, adminActor);
+
+        const [ojInput] = uniojSync.provisionAccount.mock.calls[0];
+        expect(ojInput).toMatchObject({
+          username: 'minh.nguyen',
+          password: 'secret-pass',
+          full_name: 'Nguyễn Văn Minh',
+          email: payload.email,
+        });
+        expect(
+          uniojSync.provisionAccount.mock.invocationCallOrder[0],
+        ).toBeLessThan(
+          authService.createPendingUserWithVerificationEmail.mock
+            .invocationCallOrder[0],
+        );
+        expect(updateUserSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ roleType: UserRole.student }),
+          adminActor,
+          {
+            newStudentProfile: {
+              externalId: ojInput.external_id,
+              uniojUsername: 'minh.nguyen',
+              moodleUsername: null,
+            },
+          },
+        );
+      });
+
+      it('UNIOJ sập → không tạo tài khoản LMS', async () => {
+        uniojSync.provisionAccount.mockRejectedValue(
+          new HttpException(
+            { code: 'UNIOJ_UNAVAILABLE' },
+            HttpStatus.SERVICE_UNAVAILABLE,
+          ),
+        );
+
+        await expect(
+          itService.createUser(userPayload, adminActor),
+        ).rejects.toBeInstanceOf(HttpException);
+        expect(
+          authService.createPendingUserWithVerificationEmail,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('roleType=guest → không gọi UNIOJ', async () => {
+        await itService.createUser(
+          {
+            ...userPayload,
+            roleType: UserRole.guest,
+            create_unioj_account: false,
+          },
+          adminActor,
+        );
+        expect(uniojSync.provisionAccount).not.toHaveBeenCalled();
+      });
     });
   });
 });

@@ -61,8 +61,8 @@ export default function QuestionFormDialog({
     explanation: question?.explanation || "",
     answerGuide: question?.answerGuide || "",
     skills: question?.skills ?? [],
-    // Câu cũ (null) giữ ô dài như trước; câu mới mặc định ô ngắn.
-    essayInputSize: question ? (question.essayInputSize ?? "long") : "short",
+    essayMaxChars:
+      question?.essayMaxChars != null ? String(question.essayMaxChars) : "",
     sharedMaterialId: question?.sharedMaterialId ?? set?.id ?? "",
     audio: question?.audio ?? null,
   };
@@ -95,9 +95,13 @@ export default function QuestionFormDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // Dialog này có thể render trong cây React của form khác (SetQuestionList
+    // trong "Sửa bộ câu hỏi"); submit event React nổi bọt theo cây component —
+    // chặn để form cha không submit theo (lưu bộ + đóng dialog).
+    e.stopPropagation();
     const result = questionFormToPayload(form, {
       requireSkills: appConfig?.questionSkills,
-      essayInputSizes: appConfig?.essayInputSizes,
+      essayMaxChars: appConfig?.essayMaxChars,
     });
     if ("error" in result) {
       toast.error(result.error);

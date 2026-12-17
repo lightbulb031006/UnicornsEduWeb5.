@@ -231,6 +231,11 @@ export interface SessionItem extends SessionReviewFields {
   googleCalendarEventId?: string | null;
   /** YouTube recording URL */
   recordingUrl?: string | null;
+  /**
+   * Khoá của lớp bật «Ghi hình buổi học»: link recording được gửi worker lưu Video bảo vệ.
+   * `false` → link chỉ lưu ở buổi, không đồng bộ.
+   */
+  recordingEnabled?: boolean;
   trainingManagerAllowanceAmount?: number | null;
   trainingManagerPaymentStatus?: SessionPaymentStatus | null;
   trainingManagerRatePercent?: number | null;

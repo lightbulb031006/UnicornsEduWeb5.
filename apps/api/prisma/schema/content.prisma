@@ -68,6 +68,7 @@ model Survey {
   excludedClasses          SurveyExcludedClass[]
   classSurveys             ClassSurvey[]
   warningDismissals        SurveyWarningDismissal[]
+  deadlineExtensions       SurveyDeadlineExtension[]
 
   @@index([startDate])
   @@index([endDate])
@@ -86,6 +87,33 @@ model SurveyExcludedClass {
   @@unique([surveyId, classId])
   @@index([classId])
   @@map("survey_excluded_classes")
+}
+
+/// **Yêu cầu dời báo cáo khảo sát** (CONTEXT.md): gia sư / Quản lý lớp xin **hạn riêng** cho
+/// một cặp (lớp, bài khảo sát). Hạn riêng = `requestedDate` của yêu cầu `approved` muộn nhất;
+/// hạn áp cho lớp = muộn hơn giữa `survey_round.end_date` và hạn riêng. Tối đa một yêu cầu
+/// `pending` / (survey, class) — partial unique index
+/// `survey_deadline_extensions_one_pending` (raw SQL trong migration). User id là plain id
+/// (không FK cứng) như `SurveyWarningDismissal`.
+model SurveyDeadlineExtension {
+  id                String                        @id @default(uuid())
+  surveyId          String                        @map("survey_id")
+  classId           String                        @map("class_id")
+  requestedDate     DateTime                      @map("requested_date") @db.Date
+  reason            String
+  status            SurveyDeadlineExtensionStatus @default(pending)
+  requestedByUserId String                        @map("requested_by_user_id")
+  reviewedByUserId  String?                       @map("reviewed_by_user_id")
+  rejectReason      String?                       @map("reject_reason")
+  reviewedAt        DateTime?                     @map("reviewed_at") @db.Timestamptz(6)
+  createdAt         DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  survey            Survey                        @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  class             Class                         @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@index([surveyId, classId, status])
+  @@index([classId, status])
+  @@index([status, createdAt])
+  @@map("survey_deadline_extensions")
 }
 
 /// Kế toán chi bấm "Đóng và không hiển thị lại" cho cảnh báo một nhân sự (gia sư) chưa

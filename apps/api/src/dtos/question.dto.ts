@@ -10,6 +10,7 @@ import {
   ArrayMinSize,
   ArrayMaxSize,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
   IsIn,
@@ -18,6 +19,7 @@ import {
   ValidatorConstraintInterface,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { CONTENT_LIMITS } from './content-limits';
 
 /** Độ dài tối đa một đáp án hợp lệ của ô trống. */
 export const BLANK_ANSWER_MAX_LENGTH = 200;
@@ -37,6 +39,24 @@ class BlankAcceptedAnswersConstraint implements ValidatorConstraintInterface {
 
   defaultMessage(): string {
     return `Mỗi ô trống có tối đa 10 đáp án hợp lệ, mỗi đáp án ≤ ${BLANK_ANSWER_MAX_LENGTH} ký tự`;
+  }
+}
+
+/** Phương án của một ô trắc nghiệm: mảng chuỗi ≤ 200 ký tự, tối đa 6. */
+@ValidatorConstraint({ name: 'blankChoiceOptions' })
+class BlankChoiceOptionsConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return (
+      Array.isArray(value) &&
+      value.length <= 6 &&
+      value.every(
+        (c) => typeof c === 'string' && c.length <= BLANK_ANSWER_MAX_LENGTH,
+      )
+    );
+  }
+
+  defaultMessage(): string {
+    return `Mỗi ô trắc nghiệm có tối đa 6 phương án, mỗi phương án ≤ ${BLANK_ANSWER_MAX_LENGTH} ký tự`;
   }
 }
 
@@ -96,10 +116,16 @@ export interface QuestionResponseDto {
   skills: QuestionSkillDto[];
   /** Kiểu ô tự luận (JP); null = ô dài (câu cũ / hồ sơ khác). */
   essayInputSize: EssayInputSizeDto | null;
+  /** Giới hạn ký tự câu trả lời tự luận (JP); null = không giới hạn. */
+  essayMaxChars: number | null;
   /** Kiểu nhãn Câu Đúng/Sai (JP); null = ○/×. */
   tfLabelStyle: TrueFalseLabelStyleDto | null;
   /** Câu điền vào ô trống (JP): đáp án hợp lệ từng ô; null với loại khác. */
   blankAnswerKey: string[][] | null;
+  /** Câu điền vào ô trống dạng trắc nghiệm: phương án từng ô; null = học sinh tự gõ. */
+  blankChoices: string[][] | null;
+  /** Câu điền vào ô trống: giải thích riêng từng ô (`""` = ô không có); null = không có. */
+  blankExplanations: string[] | null;
   /** Tư liệu dùng chung (JP); null = câu đứng riêng. */
   sharedMaterialId: string | null;
   /** Audio nhúng của câu (JP); null = không có. */
@@ -221,6 +247,19 @@ export class CreateQuestionDto {
 
   @ApiPropertyOptional({
     description:
+      'Giới hạn số ký tự câu trả lời tự luận (chỉ essay, hồ sơ JP). null/bỏ trống = không giới hạn.',
+    minimum: 1,
+    maximum: CONTENT_LIMITS.essayMaxChars,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(CONTENT_LIMITS.essayMaxChars)
+  essayMaxChars?: number | null;
+
+  @ApiPropertyOptional({
+    description:
       'Kiểu nhãn Câu Đúng/Sai (chỉ true_false, JP): maru_batsu = ○/× (mặc định khi null), dung_sai = Đúng/Sai, true_false = True/False.',
     enum: TrueFalseLabelStyleDto,
     nullable: true,
@@ -244,6 +283,35 @@ export class CreateQuestionDto {
 
   @ApiPropertyOptional({
     description:
+      'Câu điền vào ô trống dạng trắc nghiệm (đọc hiểu đục lỗ): phương án từng ô theo thứ tự ô. Mỗi ô 2–6 phương án; `blankAnswerKey[i]` phải là đúng một phương án của ô i. null = học sinh tự gõ (sửa câu: null để bỏ trắc nghiệm).',
+    type: 'array',
+    items: { type: 'array', items: { type: 'string' } },
+    nullable: true,
+    example: [['ある', 'ない', 'いる', 'する']],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @Validate(BlankChoiceOptionsConstraint, { each: true })
+  blankChoices?: string[][] | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Câu điền vào ô trống: giải thích riêng từng ô theo thứ tự ô (rich text HTML như `explanation`, ≤5000 ký tự/ô); `""` = ô không có giải thích. Độ dài phải bằng số ô. null = không có (sửa câu: null để bỏ). Học sinh chỉ thấy khi xem lại bài đã công bố kết quả.',
+    type: 'array',
+    items: { type: 'string' },
+    nullable: true,
+    example: ['「ある」は無生物の存在を表す。', ''],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(5000, { each: true })
+  blankExplanations?: string[] | null;
+
+  @ApiPropertyOptional({
+    description:
       'Không dùng để gắn bộ: khác null → 400. Câu mới trong bộ qua POST /shared-materials/:id/questions.',
     nullable: true,
   })
@@ -263,6 +331,19 @@ export class CreateQuestionDto {
 
 /** DTO for updating a question – all fields optional */
 export class UpdateQuestionDto {
+  @ApiPropertyOptional({
+    description:
+      'Đổi chuyên đề (cùng khoá). Câu trong bộ theo chuyên đề của bộ: khác chuyên đề hiện tại → 400, đổi ở form bộ.',
+  })
+  @IsOptional()
+  @IsUUID()
+  moduleId?: string;
+
+  @ApiPropertyOptional({ description: 'Đổi độ khó (cùng khoá).' })
+  @IsOptional()
+  @IsUUID()
+  difficultyLevelId?: string;
+
   @ApiPropertyOptional({ description: 'Question content (HTML)' })
   @IsOptional()
   @IsString()
@@ -334,6 +415,19 @@ export class UpdateQuestionDto {
 
   @ApiPropertyOptional({
     description:
+      'Giới hạn số ký tự câu trả lời tự luận (chỉ essay, hồ sơ JP). null/bỏ trống = không giới hạn.',
+    minimum: 1,
+    maximum: CONTENT_LIMITS.essayMaxChars,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(CONTENT_LIMITS.essayMaxChars)
+  essayMaxChars?: number | null;
+
+  @ApiPropertyOptional({
+    description:
       'Kiểu nhãn Câu Đúng/Sai (chỉ true_false, JP): maru_batsu = ○/× (mặc định khi null), dung_sai = Đúng/Sai, true_false = True/False.',
     enum: TrueFalseLabelStyleDto,
     nullable: true,
@@ -354,6 +448,35 @@ export class UpdateQuestionDto {
   @ArrayMaxSize(10)
   @Validate(BlankAcceptedAnswersConstraint, { each: true })
   blankAnswerKey?: string[][];
+
+  @ApiPropertyOptional({
+    description:
+      'Câu điền vào ô trống dạng trắc nghiệm (đọc hiểu đục lỗ): phương án từng ô theo thứ tự ô. Mỗi ô 2–6 phương án; `blankAnswerKey[i]` phải là đúng một phương án của ô i. null = học sinh tự gõ (sửa câu: null để bỏ trắc nghiệm).',
+    type: 'array',
+    items: { type: 'array', items: { type: 'string' } },
+    nullable: true,
+    example: [['ある', 'ない', 'いる', 'する']],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @Validate(BlankChoiceOptionsConstraint, { each: true })
+  blankChoices?: string[][] | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Câu điền vào ô trống: giải thích riêng từng ô theo thứ tự ô (rich text HTML như `explanation`, ≤5000 ký tự/ô); `""` = ô không có giải thích. Độ dài phải bằng số ô. null = không có (sửa câu: null để bỏ). Học sinh chỉ thấy khi xem lại bài đã công bố kết quả.',
+    type: 'array',
+    items: { type: 'string' },
+    nullable: true,
+    example: ['「ある」は無生物の存在を表す。', ''],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(5000, { each: true })
+  blankExplanations?: string[] | null;
 
   @ApiPropertyOptional({
     description:
@@ -458,6 +581,19 @@ export class BulkCreateQuestionItemDto {
 
   @ApiPropertyOptional({
     description:
+      'Giới hạn số ký tự câu trả lời tự luận (chỉ essay, hồ sơ JP). null/bỏ trống = không giới hạn.',
+    minimum: 1,
+    maximum: CONTENT_LIMITS.essayMaxChars,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(CONTENT_LIMITS.essayMaxChars)
+  essayMaxChars?: number | null;
+
+  @ApiPropertyOptional({
+    description:
       'Kiểu nhãn Câu Đúng/Sai (chỉ true_false, JP): maru_batsu = ○/× (mặc định), dung_sai = Đúng/Sai, true_false = True/False.',
     enum: TrueFalseLabelStyleDto,
   })
@@ -477,6 +613,35 @@ export class BulkCreateQuestionItemDto {
   @ArrayMaxSize(10)
   @Validate(BlankAcceptedAnswersConstraint, { each: true })
   blankAnswerKey?: string[][];
+
+  @ApiPropertyOptional({
+    description:
+      'Câu điền vào ô trống dạng trắc nghiệm (đọc hiểu đục lỗ): phương án từng ô theo thứ tự ô. Mỗi ô 2–6 phương án; `blankAnswerKey[i]` phải là đúng một phương án của ô i. null = học sinh tự gõ (sửa câu: null để bỏ trắc nghiệm).',
+    type: 'array',
+    items: { type: 'array', items: { type: 'string' } },
+    nullable: true,
+    example: [['ある', 'ない', 'いる', 'する']],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @Validate(BlankChoiceOptionsConstraint, { each: true })
+  blankChoices?: string[][] | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Câu điền vào ô trống: giải thích riêng từng ô theo thứ tự ô (rich text HTML như `explanation`, ≤5000 ký tự/ô); `""` = ô không có giải thích. Độ dài phải bằng số ô. null = không có (sửa câu: null để bỏ). Học sinh chỉ thấy khi xem lại bài đã công bố kết quả.',
+    type: 'array',
+    items: { type: 'string' },
+    nullable: true,
+    example: ['「ある」は無生物の存在を表す。', ''],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(5000, { each: true })
+  blankExplanations?: string[] | null;
 }
 
 export class BulkCreateQuestionDto {
@@ -549,7 +714,8 @@ export class QuestionFilterDto {
   sharedMaterialId?: string;
 
   @ApiPropertyOptional({
-    description: "'true' = chỉ câu lẻ (không thuộc bộ nào) — ngân hàng JP hiện bộ dạng thẻ riêng.",
+    description:
+      "'true' = chỉ câu lẻ (không thuộc bộ nào) — ngân hàng JP hiện bộ dạng thẻ riêng.",
     enum: ['true'],
   })
   @IsOptional()

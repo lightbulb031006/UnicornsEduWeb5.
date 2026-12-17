@@ -3,9 +3,13 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import PartnerAccountOptionsFields from "@/components/customer-care/PartnerAccountOptionsFields";
 import UpgradedSelect from "@/components/ui/UpgradedSelect";
 import type { CreateUserPayload, StaffRole, UserRoleType } from "@/dtos/user.dto";
 import * as userApi from "@/lib/apis/user.api";
+import { useCreatePartnerAccountOptions } from "@/lib/hooks/useCreatePartnerAccountOptions";
+import { isMoodleUnavailableError, toastMoodleUnavailable } from "@/lib/moodle-student-sync-error";
+import { isUniojUnavailableError, toastUniojUnavailable } from "@/lib/unioj-student-sync-error";
 import { ROLE_LABELS } from "@/lib/staff.constants";
 import { USER_ROLE_LABELS } from "@/lib/user.constants";
 import {
@@ -69,10 +73,17 @@ export default function CreateUserDialog({
     ? STAFF_ROLES.filter((role) => role !== "admin")
     : STAFF_ROLES;
   const selectedStaffRoleSet = new Set(form.staffRoles);
+  // Instance IT: «Tạo tài khoản OJ» / «Tạo tài khoản Moodle» chỉ áp cho role student
+  // (chỉ gọi API trạng thái khi popup mở).
+  const partnerAccounts = useCreatePartnerAccountOptions(
+    form.accountHandle,
+    open && form.roleType === "student",
+  );
 
   const handleClose = () => {
     setForm(EMPTY_CREATE_USER_FORM);
     setErrors({});
+    partnerAccounts.reset();
     onClose();
   };
 
@@ -85,10 +96,20 @@ export default function CreateUserDialog({
       );
       setForm(EMPTY_CREATE_USER_FORM);
       setErrors({});
+      partnerAccounts.reset();
       onCreated?.();
       onClose();
     },
     onError: (err: unknown) => {
+      // Instance IT: hệ thống đã chọn (Moodle / UNIOJ) sập → không tạo được học sinh.
+      if (isMoodleUnavailableError(err)) {
+        toastMoodleUnavailable();
+        return;
+      }
+      if (isUniojUnavailableError(err)) {
+        toastUniojUnavailable();
+        return;
+      }
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data
           ?.message ??
@@ -153,12 +174,19 @@ export default function CreateUserDialog({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const nextErrors = validateCreateUserForm(form);
+    if (form.roleType === "student" && !nextErrors.accountHandle) {
+      const partnerHandleError = partnerAccounts.getHandleError();
+      if (partnerHandleError) nextErrors.accountHandle = partnerHandleError;
+    }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       focusFirstError(nextErrors);
       return;
     }
-    createUserMutation.mutate(buildCreateUserPayload(form));
+    createUserMutation.mutate({
+      ...buildCreateUserPayload(form),
+      ...(form.roleType === "student" ? partnerAccounts.flags : {}),
+    });
   };
 
   if (!open) return null;
@@ -332,6 +360,14 @@ export default function CreateUserDialog({
                   />
                 </label>
               </div>
+
+              {showStudentName ? (
+                <PartnerAccountOptionsFields
+                  options={partnerAccounts}
+                  hideHints={Boolean(errors.accountHandle)}
+                  disabled={createUserMutation.isPending}
+                />
+              ) : null}
 
               <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-border-default bg-bg-secondary/40 p-3 text-sm text-text-primary transition hover:bg-bg-secondary/70">
                 <input

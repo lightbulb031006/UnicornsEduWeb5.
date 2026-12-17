@@ -34,7 +34,11 @@ describe('CourseContentService — ClassContent methods', () => {
 
   beforeEach(() => {
     mockPrisma = {
-      class: { findUnique: jest.fn() },
+      compoundQuestion: {
+        findMany: jest.fn().mockResolvedValue([]),
+        aggregate: jest.fn().mockResolvedValue({ _max: { order: null } }),
+      },
+      class: { findUnique: jest.fn(), findFirst: jest.fn() },
       staffInfo: { findFirst: jest.fn(), findUnique: jest.fn() },
       classTeacher: { findFirst: jest.fn() },
       courseLessonPlanMember: {
@@ -429,6 +433,77 @@ describe('CourseContentService — ClassContent methods', () => {
           },
         }),
       );
+    });
+
+    describe('quyền staff (validateStaffClassAccess)', () => {
+      const staffActor = {
+        userId: 'user-staff-1',
+        userEmail: 'staff@test.com',
+        roleType: UserRole.staff,
+      };
+
+      beforeEach(() => {
+        mockPrisma.classContentItem.findMany.mockResolvedValue([]);
+        mockPrisma.classTeacher.findFirst.mockResolvedValue(null);
+        mockPrisma.class.findFirst.mockResolvedValue(null);
+      });
+
+      it('gia sư active của lớp vào được', async () => {
+        mockPrisma.staffInfo.findFirst.mockResolvedValue({
+          id: 'staff-1',
+          roles: ['teacher'],
+        });
+        mockPrisma.classTeacher.findFirst.mockResolvedValue({
+          teacherId: 'staff-1',
+        });
+
+        await expect(
+          service.listClassContentItems('cls-1', staffActor),
+        ).resolves.toEqual([]);
+        expect(mockPrisma.class.findFirst).not.toHaveBeenCalled();
+      });
+
+      it.each([['training'], ['training_head']])(
+        'Quản lý lớp (%s, không dạy lớp) vào được lớp mình quản lý',
+        async (role) => {
+          mockPrisma.staffInfo.findFirst.mockResolvedValue({
+            id: 'staff-qll',
+            roles: ['teacher', role],
+          });
+          mockPrisma.class.findFirst.mockResolvedValue({ id: 'cls-1' });
+
+          await expect(
+            service.listClassContentItems('cls-1', staffActor),
+          ).resolves.toEqual([]);
+          expect(mockPrisma.class.findFirst).toHaveBeenCalledWith({
+            where: { id: 'cls-1', trainingManagerStaffId: 'staff-qll' },
+            select: { id: true },
+          });
+        },
+      );
+
+      it('Ban Đào tạo không quản lý lớp → 403', async () => {
+        mockPrisma.staffInfo.findFirst.mockResolvedValue({
+          id: 'staff-qll',
+          roles: ['training_head'],
+        });
+
+        await expect(
+          service.listClassContentItems('cls-1', staffActor),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+
+      it('CSKH không phải gia sư / Quản lý lớp → 403, không tra lớp quản lý', async () => {
+        mockPrisma.staffInfo.findFirst.mockResolvedValue({
+          id: 'staff-cskh',
+          roles: ['customer_care'],
+        });
+
+        await expect(
+          service.listClassContentItems('cls-1', staffActor),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mockPrisma.class.findFirst).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -1852,7 +1927,12 @@ describe('CourseContentService — ClassContent methods', () => {
         await quizService.linkQuizQuestions('lecture-1', ['q-1'], adminActor);
 
         expect(mockPrisma.lessonQuiz.create).toHaveBeenCalledWith({
-          data: { lessonId: 'lecture-1', questionId: 'q-1', order: 0 },
+          data: {
+            lessonId: 'lecture-1',
+            questionId: 'q-1',
+            compoundId: null,
+            order: 0,
+          },
         });
         expect(mockActionHistory.recordCreate).toHaveBeenCalledTimes(1);
       });
@@ -2028,7 +2108,7 @@ describe('CourseContentService — ClassContent methods', () => {
       it('should upsert answers and return them with correctIndex for review', async () => {
         mockPrisma.lesson.findUnique.mockResolvedValue(mockLecture);
         mockPrisma.lessonQuiz.findMany.mockResolvedValue([
-          { questionId: 'q-1' },
+          { questionId: 'q-1', question: { essayMaxChars: null } },
         ]);
         mockPrisma.lessonQuizAnswer.upsert.mockResolvedValue({});
         mockPrisma.lessonQuizAnswer.findMany.mockResolvedValue([
@@ -2054,7 +2134,7 @@ describe('CourseContentService — ClassContent methods', () => {
       it('should throw if answer references a question not linked to the lecture', async () => {
         mockPrisma.lesson.findUnique.mockResolvedValue(mockLecture);
         mockPrisma.lessonQuiz.findMany.mockResolvedValue([
-          { questionId: 'q-1' },
+          { questionId: 'q-1', question: { essayMaxChars: null } },
         ]);
 
         await expect(
@@ -2062,6 +2142,20 @@ describe('CourseContentService — ClassContent methods', () => {
             { questionId: 'q-foreign', choiceIndex: 0 },
           ]),
         ).rejects.toThrow(BadRequestException);
+      });
+      it('chặn câu tự luận vượt giới hạn ký tự', async () => {
+        mockPrisma.lesson.findUnique.mockResolvedValue(mockLecture);
+        mockPrisma.lessonQuiz.findMany.mockResolvedValue([
+          { questionId: 'q-1', question: { essayMaxChars: 3 } },
+        ]);
+        mockPrisma.lessonQuizAnswer.upsert.mockClear();
+
+        await expect(
+          quizService.submitQuizAnswers('lecture-1', 'student-1', [
+            { questionId: 'q-1', essayAnswer: 'abcd' },
+          ]),
+        ).rejects.toThrow(BadRequestException);
+        expect(mockPrisma.lessonQuizAnswer.upsert).not.toHaveBeenCalled();
       });
     });
 
@@ -2076,7 +2170,13 @@ describe('CourseContentService — ClassContent methods', () => {
           },
         ]);
         mockPrisma.lessonQuiz.findMany.mockResolvedValue([
-          { questionId: 'q-1', order: 0 },
+          {
+            id: 'lq-1',
+            questionId: 'q-1',
+            order: 0,
+            compoundId: null,
+            question: { sharedMaterialId: null, setPosition: null },
+          },
         ]);
 
         const result = await quizService.getQuizAnswers(
@@ -2397,6 +2497,60 @@ describe('CourseContentService — ClassContent methods', () => {
 
       await expect(service.deleteModule('ch-1', adminActor)).rejects.toThrow(
         /Không thể xoá chuyên đề: còn 2 lớp đang tham chiếu/,
+      );
+      expect(mockPrisma.module.delete).not.toHaveBeenCalled();
+    });
+
+    it('ignores class items already removed without attempts when deleting a module', async () => {
+      mockPrisma.module.findUnique.mockResolvedValue({
+        id: 'ch-1',
+        courseId: 'course-1',
+      });
+      mockPrisma.module.delete = jest.fn();
+      mockPrisma.lesson.findMany.mockResolvedValue([
+        { id: 'topic-1', kind: 'practice' },
+      ]);
+      mockPrisma.classContentItem.findMany.mockResolvedValue([]);
+      mockPrisma.$transaction.mockResolvedValue([]);
+
+      await service.deleteModule('ch-1', adminActor);
+
+      expect(mockPrisma.classContentItem.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            lessonId: { in: ['topic-1'] },
+            OR: [{ removedAt: null }, { attempts: { some: {} } }],
+          },
+        }),
+      );
+      expect(mockPrisma.classContentItem.deleteMany).toHaveBeenCalledWith({
+        where: { lessonId: { in: ['topic-1'] } },
+      });
+      expect(mockPrisma.module.delete).toHaveBeenCalledWith({
+        where: { id: 'ch-1' },
+      });
+    });
+
+    it('still blocks a module when a removed class item keeps attempts', async () => {
+      mockPrisma.module.findUnique.mockResolvedValue({
+        id: 'ch-1',
+        courseId: 'course-1',
+      });
+      mockPrisma.module.delete = jest.fn();
+      mockPrisma.lesson.findMany.mockResolvedValue([
+        { id: 'topic-1', kind: 'practice' },
+      ]);
+      mockPrisma.classContentItem.findMany.mockResolvedValue([
+        {
+          classId: 'cls-1',
+          hiddenAt: new Date(),
+          removedAt: new Date(),
+          class: { name: 'Lớp 1' },
+        },
+      ]);
+
+      await expect(service.deleteModule('ch-1', adminActor)).rejects.toThrow(
+        'Lớp 1 (1 lần giao đã gỡ nhưng còn bài làm)',
       );
       expect(mockPrisma.module.delete).not.toHaveBeenCalled();
     });

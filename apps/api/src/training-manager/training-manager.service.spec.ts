@@ -391,7 +391,7 @@ describe('TrainingManagerService', () => {
     });
   });
 
-  describe('% trợ cấp quản lý lớp chỉ Admin sửa (#276)', () => {
+  describe('% trợ cấp quản lý lớp: Admin + Trưởng ban Đào tạo', () => {
     const classId = 'class-1';
     const staffActor = {
       userId: 'staff-user',
@@ -422,7 +422,6 @@ describe('TrainingManagerService', () => {
 
     it.each([
       [[StaffRole.training]],
-      [[StaffRole.training_head]],
       [[StaffRole.training, StaffRole.teacher]],
       [[StaffRole.sale_customer_care_head]],
       [[StaffRole.accountant_expense]],
@@ -440,7 +439,84 @@ describe('TrainingManagerService', () => {
       expect(mockPrisma.class.update).not.toHaveBeenCalled();
     });
 
-    // #277: Trưởng ban Đào tạo giao / gỡ Quản lý lớp trên mọi lớp, không sửa %.
+    it('Trưởng ban Đào tạo sửa % lớp mà chính mình là Quản lý lớp → 403', async () => {
+      asStaff([StaffRole.training_head]);
+
+      await expect(
+        service.updateClassTrainingManager(
+          classId,
+          { trainingManagerRatePercent: 5 },
+          staffActor,
+        ),
+      ).rejects.toThrow(
+        'Không được tự chỉnh lương, trợ cấp hoặc thanh toán của chính mình.',
+      );
+      expect(mockPrisma.class.update).not.toHaveBeenCalled();
+    });
+
+    it('Trưởng ban Đào tạo sửa % lớp của Quản lý lớp khác được', async () => {
+      asStaff([StaffRole.training_head]);
+      mockPrisma.class.findUnique.mockResolvedValue({
+        id: classId,
+        trainingManagerStaffId: 'staff-other',
+        trainingManagerRatePercent: 3,
+      });
+
+      await service.updateClassTrainingManager(
+        classId,
+        { trainingManagerRatePercent: 5 },
+        staffActor,
+      );
+      expect(mockPrisma.class.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ trainingManagerRatePercent: 5 }),
+        }),
+      );
+    });
+
+    it.each([
+      [
+        'giao quản lý, % trống',
+        {
+          trainingManagerStaffId: 'staff-other',
+          trainingManagerRatePercent: null,
+        },
+        null,
+      ],
+      [
+        'giao quản lý, % = 0',
+        {
+          trainingManagerStaffId: 'staff-other',
+          trainingManagerRatePercent: 0,
+        },
+        null,
+      ],
+      [
+        'giao quản lý, lớp đang % trống',
+        { trainingManagerStaffId: 'staff-other' },
+        null,
+      ],
+      ['xoá % khi lớp còn quản lý', { trainingManagerRatePercent: null }, 3],
+    ])('%s → 400', async (_label, dto, existingRate) => {
+      mockPrisma.class.findUnique.mockResolvedValue({
+        id: classId,
+        trainingManagerStaffId: existingRate == null ? null : 'staff-other',
+        trainingManagerRatePercent: existingRate,
+      });
+
+      await expect(
+        service.updateClassTrainingManager(classId, dto, {
+          userId: 'admin-user',
+          userEmail: 'admin@edu.vn',
+          roleType: UserRole.admin,
+        }),
+      ).rejects.toThrow(
+        'Phải nhập % trợ cấp quản lý lớp (lớn hơn 0) khi giao Quản lý lớp.',
+      );
+      expect(mockPrisma.class.update).not.toHaveBeenCalled();
+    });
+
+    // #277: Trưởng ban Đào tạo giao / gỡ Quản lý lớp trên mọi lớp.
     it.each([
       ['giao', 'staff-other'],
       ['gỡ', null],
@@ -505,21 +581,38 @@ describe('TrainingManagerService', () => {
       expect(mockPrisma.class.update).toHaveBeenCalled();
     });
 
-    it.each([
-      [[StaffRole.training_head]],
-      [[StaffRole.training]],
-      [[StaffRole.sale_customer_care_head]],
-    ])('từ chối %p sửa % trên buổi', async (roles) => {
-      asStaff(roles);
+    it.each([[[StaffRole.training]], [[StaffRole.sale_customer_care_head]]])(
+      'từ chối %p sửa % trên buổi',
+      async (roles) => {
+        asStaff(roles);
+
+        await expect(
+          service.updateSessionRatePercent(
+            staffActor,
+            'UNISTAFF-1',
+            '15ecdca1-4cbb-4148-9929-8e8cdab3b90d',
+            3,
+          ),
+        ).rejects.toThrow(
+          'Chỉ Admin hoặc Trưởng ban Đào tạo được sửa % trợ cấp quản lý lớp.',
+        );
+        expect(mockPrisma.session.findFirst).not.toHaveBeenCalled();
+      },
+    );
+
+    it('Trưởng ban Đào tạo sửa % buổi của chính mình → 403', async () => {
+      asStaff([StaffRole.training_head]);
 
       await expect(
         service.updateSessionRatePercent(
           staffActor,
-          'UNISTAFF-1',
+          'staff-actor',
           '15ecdca1-4cbb-4148-9929-8e8cdab3b90d',
           3,
         ),
-      ).rejects.toThrow('Chỉ Admin được sửa % trợ cấp quản lý lớp.');
+      ).rejects.toThrow(
+        'Không được tự chỉnh lương, trợ cấp hoặc thanh toán của chính mình.',
+      );
       expect(mockPrisma.session.findFirst).not.toHaveBeenCalled();
     });
   });

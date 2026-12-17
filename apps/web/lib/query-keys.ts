@@ -160,6 +160,13 @@ export const sharedMaterialKeys = {
     [...sharedMaterialKeys.all, "question-usage", questionId] as const,
 };
 
+/** Câu lớn của một tiết (thực hành hoặc ôn nhẹ) — hồ sơ JP. */
+export const compoundQuestionKeys = {
+  all: ["compound-question"] as const,
+  list: (lessonId: string) =>
+    [...compoundQuestionKeys.all, "list", lessonId] as const,
+};
+
 export const practiceLessonQuestionKeys = {
   all: ["practice-lesson-question"] as const,
   list: (lessonId: string) =>
@@ -193,4 +200,17 @@ export const classTimelineKeys = {
 
 export const appConfigKeys = {
   all: ["app-config"] as const,
+};
+
+export const moodleStudentSyncKeys = {
+  status: ["moodle-student-sync", "status"] as const,
+  usernameCheck: (username: string) =>
+    ["moodle-student-sync", "username-check", username] as const,
+};
+
+export const uniojStudentSyncKeys = {
+  /** `GET /unioj-student-sync/status`. */
+  status: ["unioj-student-sync", "status"] as const,
+  usernameCheck: (username: string) =>
+    ["unioj-student-sync", "username-check", username] as const,
 };

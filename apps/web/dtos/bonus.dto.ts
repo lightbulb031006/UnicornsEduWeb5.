@@ -60,6 +60,17 @@ export interface UpdateBonusPayload {
 }
 
 /**
+ * Trưởng phòng Sale & CSKH / Trưởng ban Đào tạo thêm thưởng/phạt cho cấp dưới
+ * (người nhận lấy từ URL, backend ép «Chờ thanh toán»). Số âm = phạt.
+ */
+export interface ManagedBonusPayload {
+  workType: string;
+  month: string;
+  amount: number;
+  note?: string;
+}
+
+/**
  * Một khoản thưởng ở chế độ chỉ xem (hồ sơ nhân sự cho các trưởng —
  * `/sale-cs-team/members/:id/bonuses`, `/training/tutors/:id/bonuses`).
  */

@@ -11,6 +11,7 @@ import {
   formatScoreValue,
   parseScoreInput,
   scoreInputValue,
+  isCentiScoring,
 } from "@/lib/attempt-score";
 import { getMutationErrorMessage } from "@/lib/mutation-feedback";
 import { cn } from "@/lib/utils";
@@ -23,7 +24,7 @@ function pointsError(
   if (text.trim() === "") return "Chưa nhập điểm";
   const value = parseScoreInput(text, scoring);
   if (value === null) {
-    return scoring === "absolute_it"
+    return isCentiScoring(scoring)
       ? "Điểm không âm, tối đa 2 chữ số thập phân"
       : "Điểm phải là số nguyên không âm";
   }

@@ -5,9 +5,14 @@ import {
   PartialType,
   PickType,
 } from '@nestjs/swagger';
-import { ClassPricingMode, ClassStatus } from 'generated/enums';
+import {
+  ClassPricingMode,
+  ClassStatus,
+  ClassUniojLinkMode,
+} from 'generated/enums';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -19,6 +24,7 @@ import {
   IsUUID,
   Matches,
   Max,
+  MaxLength,
   Min,
   ValidateIf,
   ValidateNested,
@@ -255,12 +261,25 @@ export class CreateClassDto {
 
   @ApiPropertyOptional({
     description:
-      'Quản lý lớp (staff id) giao ngay khi tạo lớp (#274). Phải là nhân sự Đào Tạo hoặc gia sư đang hoạt động; gia sư chưa thuộc Ban Đào Tạo được cấp thêm role `training`. % trợ cấp quản lý lớp không nhận ở đây (chỉ Admin sửa qua PATCH /class/:id/training-manager).',
+      'Quản lý lớp (staff id) giao ngay khi tạo lớp (#274). Phải là nhân sự Đào Tạo hoặc gia sư đang hoạt động; gia sư chưa thuộc Ban Đào Tạo được cấp thêm role `training`. % trợ cấp quản lý lớp gửi kèm ở `training_manager_rate_percent` — **bắt buộc > 0** khi có Quản lý lớp.',
     example: 'UNISTAFF-c3d4e5f6a7',
   })
   @IsOptional()
   @IsStaffId()
   training_manager_staff_id?: string;
+
+  @ApiPropertyOptional({
+    description:
+      '% trợ cấp quản lý lớp (0–100, tối đa 2 chữ số thập phân) đặt ngay khi tạo lớp. Admin và Trưởng ban Đào tạo (Trưởng ban không tự đặt % cho chính mình); role khác gửi trường này bị 403. **Bắt buộc > 0** khi gửi `training_manager_staff_id` (thiếu → 400). Không giao Quản lý lớp thì bỏ trống.',
+    example: 10,
+    minimum: 0,
+    maximum: 100,
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  training_manager_rate_percent?: number;
 }
 
 /**
@@ -304,6 +323,49 @@ export class UpdateClassBasicInfoDto extends PartialType(
     message: 'content_access_expires_at must be in YYYY-MM-DD format',
   })
   content_access_expires_at?: string | null;
+}
+
+/**
+ * DTO for PATCH /class/:id/unioj-link – **Liên kết OJ** của lớp (instance IT, 07/12/2026).
+ * `role` = lớp thường (Basic/Adv/1-1) → học sinh có role unistudent;
+ * `organization` = lớp một lần (PRE) → thêm vào lớp OJ theo link, không gán role;
+ * Không liên kết OJ (THPTQG) đặt ở cấp khoá: `PATCH /courses/:id` `{ unioj_linked: false }`.
+ */
+export class UpdateClassUniojLinkDto {
+  @ApiProperty({ enum: ClassUniojLinkMode, example: 'organization' })
+  @IsEnum(ClassUniojLinkMode)
+  mode: ClassUniojLinkMode;
+
+  @ApiPropertyOptional({
+    description:
+      'Các link lớp trên OJ (mode = organization: ≥ 1, tối đa 10; Combo PRE = nhiều lớp), dạng https://oj.uniedu.vn/organization/<id>-<slug>. Link trùng id lớp OJ bị gộp. Mode khác: bỏ qua và xoá link đã lưu.',
+    example: [
+      'https://oj.uniedu.vn/organization/18-prehsg',
+      'https://oj.uniedu.vn/organization/17-prevoi',
+    ],
+    type: [String],
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_obj, value) => value !== null && value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(300, { each: true })
+  organization_urls?: string[] | null;
+
+  @ApiPropertyOptional({
+    deprecated: true,
+    description:
+      'Dạng cũ (một link). Dùng `organization_urls`; chỉ đọc khi `organization_urls` không gửi.',
+    example: 'https://oj.uniedu.vn/organization/18-prehsg',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_obj, value) => value !== null && value !== undefined)
+  @IsString()
+  @MaxLength(300)
+  organization_url?: string | null;
 }
 
 /** DTO for PATCH /class/:id/tuition – **Học phí lớp** (#272). */

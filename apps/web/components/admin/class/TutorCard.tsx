@@ -27,6 +27,8 @@ type Props = {
   teachers?: ClassTeacher[];
   trainingManager?: ClassTrainingManager | null;
   trainingManagerRatePercent?: number | null;
+  /** false = ẩn cột «Tỷ lệ trợ cấp» của Quản lý lớp (CSKH xem lớp, 08/12/2026). */
+  showTrainingManagerRate?: boolean;
   /** Class default allowance per student per session (VNĐ). Used when teacher has no custom override. */
   defaultAllowancePerStudent?: number | null;
   /** Class `scale_amount` (VNĐ / buổi). Used when teacher has no custom scale. */
@@ -127,6 +129,7 @@ export default function TutorCard({
   teachers,
   trainingManager,
   trainingManagerRatePercent,
+  showTrainingManagerRate = true,
   defaultAllowancePerStudent,
   defaultScaleAmount,
   showTeacherCompensation = false,
@@ -317,14 +320,16 @@ export default function TutorCard({
                   {managerDisplayName}
                 </p>
               </div>
-              <div className="shrink-0 text-right">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
-                  Tỷ lệ trợ cấp
-                </p>
-                <p className="mt-1 font-semibold tabular-nums text-text-primary">
-                  {managerRateDisplay}
-                </p>
-              </div>
+              {showTrainingManagerRate ? (
+                <div className="shrink-0 text-right">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+                    Tỷ lệ trợ cấp
+                  </p>
+                  <p className="mt-1 font-semibold tabular-nums text-text-primary">
+                    {managerRateDisplay}
+                  </p>
+                </div>
+              ) : null}
             </div>
           </div>
         </div>

@@ -52,6 +52,7 @@ const FIELD_GROUPS: Record<string, Partial<CreateClassDto>> = {
     scale_amount: 2,
   },
   'Quản lý lớp': { training_manager_staff_id: OTHER_STAFF_ID },
+  '% trợ cấp quản lý lớp': { training_manager_rate_percent: 10 },
   'học phí theo buổi': { student_tuition_per_session: 200_000 },
   'học phí theo block': { student_tuition_per_block: 100_000 },
   'học phí trọn gói': {
@@ -72,6 +73,7 @@ const TRAINING_HEAD_GROUPS = new Set([
   'gia sư + lương riêng + % vận hành',
   'lương gia sư mặc định',
   'Quản lý lớp',
+  '% trợ cấp quản lý lớp',
 ]);
 const SALE_HEAD_GROUPS = new Set([
   'học phí theo buổi',
@@ -176,11 +178,24 @@ describe('#274 assertCreateClassAllowed', () => {
       );
     });
 
-    it('Trưởng ban Đào tạo tự làm Quản lý lớp được (% quản lý chỉ Admin)', () => {
+    it('Trưởng ban Đào tạo tự đặt % trợ cấp quản lý lớp cho mình → 403', () => {
       expect(() =>
         assertCreateClassAllowed(trainingHead, {
           ...base,
           training_manager_staff_id: SELF_STAFF_ID,
+          training_manager_rate_percent: 5,
+        }),
+      ).toThrow(
+        'Không được tự chỉnh lương, trợ cấp hoặc thanh toán của chính mình.',
+      );
+    });
+
+    it('Trưởng ban Đào tạo đặt % trợ cấp cho Quản lý lớp khác được', () => {
+      expect(() =>
+        assertCreateClassAllowed(trainingHead, {
+          ...base,
+          training_manager_staff_id: OTHER_STAFF_ID,
+          training_manager_rate_percent: 5,
         }),
       ).not.toThrow();
     });
@@ -215,8 +230,6 @@ describe('#274 assertUpdateClassBasicInfoAllowed', () => {
   });
 
   const adminOnlyFields: [string, UpdateClassBasicInfoDto][] = [
-    ['status ended (kết thúc lớp)', { status: ClassStatus.ended }],
-    ['status running', { status: ClassStatus.running }],
     ['no_attendance', { no_attendance: true }],
     [
       'allowance_per_session_per_student',
@@ -236,6 +249,17 @@ describe('#274 assertUpdateClassBasicInfoAllowed', () => {
       expect(() =>
         assertUpdateClassBasicInfoAllowed(actor, { ...headFields, ...dto }),
       ).toThrow(ForbiddenException);
+    });
+
+    // Mở lại lớp: trưởng gửi status. running → ended qua basic-info bị
+    // service chặn (phải qua POST /class/:id/end), không phải policy trường.
+    it('gửi status running (mở lại lớp) được', () => {
+      expect(() =>
+        assertUpdateClassBasicInfoAllowed(actor, {
+          ...headFields,
+          status: ClassStatus.running,
+        }),
+      ).not.toThrow();
     });
   });
 

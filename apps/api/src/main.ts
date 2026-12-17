@@ -4,6 +4,14 @@ import { setDefaultResultOrder } from 'node:dns';
 // Prefer IPv4 when resolving Supabase pooler hostnames (VPS without IPv6 route).
 setDefaultResultOrder('ipv4first');
 
+// Cột `@db.Time` (giờ học, giờ buổi bù) được parse bằng `new Date('1970-01-01THH:mm')`
+// (giờ local) nhưng có chỗ đọc lại bằng `toISOString()` (UTC). Prod chạy UTC nên
+// khớp; máy dev ở +07 thì lệch 7 tiếng (vd. buổi bù 19:00 lưu thành 12:00 → tạo
+// buổi học báo lệch quá 3 tiếng). Ép UTC khi môi trường không chỉ định TZ.
+if (!process.env.TZ) {
+  process.env.TZ = 'UTC';
+}
+
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';

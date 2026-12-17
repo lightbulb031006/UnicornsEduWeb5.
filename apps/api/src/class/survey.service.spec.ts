@@ -22,6 +22,9 @@ describe('SurveyService', () => {
     classSurvey: {
       findMany: jest.fn(),
     },
+    surveyDeadlineExtension: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     surveyWarningDismissal: {
       findMany: jest.fn(),
       upsert: jest.fn(),
@@ -96,6 +99,70 @@ describe('SurveyService', () => {
         { surveyId: 'survey-soon', blocking: true },
         { surveyId: 'survey-later', blocking: false },
       ]);
+    });
+
+    it('only surfaces a rejection when it is the latest extension request', async () => {
+      jest.useFakeTimers({
+        now: new Date('2026-10-09T17:00:00.000Z'),
+        doNotFake: ['nextTick', 'setImmediate'],
+      });
+      prisma.class.findMany.mockResolvedValue([
+        {
+          id: 'class-1',
+          name: 'Lớp 1',
+          sessions: [{ date: new Date('2026-09-01T00:00:00.000Z') }],
+          teachers: [{ createdAt: new Date('2026-09-01T03:00:00.000Z') }],
+        },
+      ]);
+      prisma.survey.findMany.mockResolvedValue([
+        {
+          id: 'survey-1',
+          createdAt: new Date('2026-10-01T03:00:00.000Z'),
+          name: 'Hạn 11/10',
+          startDate: new Date('2026-10-01T00:00:00.000Z'),
+          endDate: new Date('2026-10-11T00:00:00.000Z'),
+          excludedClasses: [],
+        },
+      ]);
+      prisma.classSurvey.findMany.mockResolvedValue([]);
+      const approved = {
+        id: 'ext-approved',
+        classId: 'class-1',
+        surveyId: 'survey-1',
+        status: 'approved',
+        requestedDate: new Date('2026-10-14T00:00:00.000Z'),
+        reason: 'Lễ',
+        rejectReason: null,
+        createdAt: new Date('2026-10-05T00:00:00.000Z'),
+      };
+      const rejected = {
+        ...approved,
+        id: 'ext-rejected',
+        status: 'rejected',
+        requestedDate: new Date('2026-10-20T00:00:00.000Z'),
+        rejectReason: 'Quá xa',
+        createdAt: new Date('2026-10-03T00:00:00.000Z'),
+      };
+      prisma.surveyDeadlineExtension.findMany.mockImplementation(
+        (args: { where: { status?: string } }) =>
+          Promise.resolve(
+            args.where.status === 'approved'
+              ? [approved]
+              : [approved, rejected],
+          ),
+      );
+
+      const [warning] = await service.getTeacherWarnings('teacher-1');
+
+      expect(warning.pendingSurveys[0]).toMatchObject({
+        endDate: '2026-10-14',
+        extensionDate: '2026-10-14',
+        blocking: false,
+        pendingExtension: null,
+        latestRejection: null,
+      });
+      prisma.surveyDeadlineExtension.findMany.mockReset();
+      prisma.surveyDeadlineExtension.findMany.mockResolvedValue([]);
     });
   });
 

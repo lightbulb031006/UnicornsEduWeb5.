@@ -6,6 +6,10 @@ import { toast } from "sonner";
 import type { ClassDetail } from "@/dtos/class.dto";
 import * as trainingManagerApi from "@/lib/apis/training-manager.api";
 import { buildClassManagerOptions } from "@/lib/class-manager-options";
+import {
+  resolveTrainingManagerRateForSave,
+  toTrainingManagerRateDraft,
+} from "@/lib/training-manager-rate";
 import UpgradedSelect from "@/components/ui/UpgradedSelect";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
@@ -25,6 +29,10 @@ type Props = {
   onClose: () => void;
   /** Gọi sau khi lưu để làm mới dữ liệu lớp. */
   onChanged: () => Promise<unknown>;
+  /** Staff id người đang mở — không cho tự sửa % trợ cấp của chính mình. */
+  actorStaffId?: string | null;
+  /** Admin được sửa % của mọi người, kể cả chính mình. */
+  isAdmin?: boolean;
 };
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -36,19 +44,29 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 /**
- * #277 — Trưởng ban Đào tạo (và Admin) giao / gỡ Quản lý lớp trên mọi lớp.
- * Chỉ gửi `trainingManagerStaffId`; % trợ cấp quản lý lớp chỉ Admin sửa ở
- * form admin. Backend chặn 403 với role khác.
+ * #277 — Trưởng ban Đào tạo (và Admin) giao / gỡ Quản lý lớp trên mọi lớp,
+ * kèm % trợ cấp quản lý lớp (bắt buộc > 0 khi có quản lý). Trưởng ban không
+ * sửa % khi chính mình là Quản lý lớp. Backend chặn 403 với role khác.
  */
 export default function ClassTrainingManagerAssignDialog({
   classDetail,
   onClose,
   onChanged,
+  actorStaffId = null,
+  isAdmin = false,
 }: Props) {
   const initialManagerId = classDetail.trainingManager?.id ?? "";
+  const initialRate = classDetail.trainingManagerRatePercent ?? null;
+  const initialRateDraft =
+    initialRate != null ? toTrainingManagerRateDraft(initialRate) : "";
   const [managerId, setManagerId] = useState(initialManagerId);
+  const [rateInput, setRateInput] = useState(initialRateDraft);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
-  const isDirty = managerId !== initialManagerId;
+  const isDirty = managerId !== initialManagerId || rateInput !== initialRateDraft;
+  const rateLocked =
+    !isAdmin &&
+    !!actorStaffId &&
+    (managerId === actorStaffId || initialManagerId === actorStaffId);
 
   const { data: trainingStaff = [], isLoading } = useQuery({
     // Ban Đào Tạo đang hoạt động (`training` / `training_head`, backend lọc).
@@ -64,17 +82,44 @@ export default function ClassTrainingManagerAssignDialog({
   });
 
   const saveMutation = useMutation({
-    mutationFn: (nextManagerId: string) =>
+    mutationFn: ({
+      nextManagerId,
+      nextRate,
+    }: {
+      nextManagerId: string;
+      nextRate: number | null;
+    }) =>
       trainingManagerApi.updateClassTrainingManager(classDetail.id, {
         trainingManagerStaffId: nextManagerId || null,
+        trainingManagerRatePercent: nextRate,
       }),
-    onSuccess: async (_data, nextManagerId) => {
+    onSuccess: async (_data, { nextManagerId }) => {
       toast.success(nextManagerId ? "Đã giao Quản lý lớp." : "Đã gỡ Quản lý lớp.");
       await onChanged();
       onClose();
     },
     onError: (err) => toast.error(errorMessage(err, "Không thể lưu Quản lý lớp.")),
   });
+
+  const handleSave = () => {
+    if (rateLocked) {
+      // % giữ nguyên; lớp chưa có % thì không giao được (BE 400) → nhờ Admin.
+      if (managerId && !(initialRate != null && initialRate > 0)) {
+        toast.error(
+          "Lớp chưa có % trợ cấp quản lý lớp — nhờ Admin đặt % khi giao chính bạn làm Quản lý lớp.",
+        );
+        return;
+      }
+      saveMutation.mutate({ nextManagerId: managerId, nextRate: initialRate });
+      return;
+    }
+    const rateResult = resolveTrainingManagerRateForSave(managerId || null, rateInput);
+    if (!rateResult.ok) {
+      toast.error(rateResult.message);
+      return;
+    }
+    saveMutation.mutate({ nextManagerId: managerId, nextRate: rateResult.rate });
+  };
 
   const requestClose = () => {
     if (saveMutation.isPending) return;
@@ -101,7 +146,7 @@ export default function ClassTrainingManagerAssignDialog({
               Quản lý lớp
             </h2>
             <p className="mt-1 text-xs text-text-muted">
-              Giao hoặc gỡ người quản lý lớp. % trợ cấp quản lý lớp do Admin đặt.
+              Giao hoặc gỡ người quản lý lớp. Có quản lý thì bắt buộc nhập % trợ cấp (lớn hơn 0).
             </p>
           </div>
           <button
@@ -133,6 +178,29 @@ export default function ClassTrainingManagerAssignDialog({
             disabled={isLoading || saveMutation.isPending}
             buttonClassName="min-h-11 w-full rounded-xl border border-border-default bg-bg-primary px-3 py-2 text-sm"
           />
+          <label className="block space-y-1.5 pt-2">
+            <span className="ml-1 block text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+              % trợ cấp quản lý lớp
+            </span>
+            <div className="flex min-h-11 items-center gap-1.5 rounded-xl border border-border-default bg-bg-primary px-3 py-2 focus-within:border-border-focus focus-within:ring-2 focus-within:ring-border-focus">
+              <input
+                type="text"
+                inputMode="decimal"
+                name="class-training-manager-rate"
+                value={rateInput}
+                onChange={(e) => setRateInput(e.target.value)}
+                disabled={!managerId || rateLocked || saveMutation.isPending}
+                placeholder={managerId ? "VD: 5" : "Chọn Quản lý lớp trước"}
+                className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums text-text-primary outline-none placeholder:text-text-muted disabled:cursor-not-allowed"
+              />
+              <span className="shrink-0 text-xs font-medium text-text-muted">%</span>
+            </div>
+            {rateLocked ? (
+              <span className="ml-1 block text-xs text-text-muted">
+                Không sửa được % trợ cấp quản lý lớp của chính mình.
+              </span>
+            ) : null}
+          </label>
         </ResponsiveDialogBody>
 
         <ResponsiveActionFooter className="sm:flex sm:justify-end">
@@ -145,7 +213,7 @@ export default function ClassTrainingManagerAssignDialog({
           </button>
           <button
             type="button"
-            onClick={() => saveMutation.mutate(managerId)}
+            onClick={handleSave}
             disabled={!isDirty || saveMutation.isPending}
             className={classEditorModalPrimaryButtonClassName}
           >
@@ -158,7 +226,7 @@ export default function ClassTrainingManagerAssignDialog({
         open={discardConfirmOpen}
         onOpenChange={setDiscardConfirmOpen}
         title="Bỏ thay đổi chưa lưu?"
-        description="Quản lý lớp vừa chọn sẽ không được lưu."
+        description="Quản lý lớp và % trợ cấp vừa nhập sẽ không được lưu."
         confirmLabel="Bỏ thay đổi"
         cancelLabel="Tiếp tục sửa"
         variant="destructive"

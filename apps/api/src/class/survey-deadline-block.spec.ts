@@ -1,4 +1,5 @@
 import { ClassStatus } from 'generated/enums';
+import { ACTIVE_STANDING_TEACHER } from './standing-teacher-filter';
 import {
   findSurveysBlockingSessionCreation,
   findTeacherSurveyDeadlineBlocks,
@@ -65,6 +66,7 @@ describe('survey deadline block', () => {
     const prisma = {
       class: { findUnique: jest.fn() },
       survey: { findMany: jest.fn() },
+      surveyDeadlineExtension: { findMany: jest.fn().mockResolvedValue([]) },
     };
 
     beforeEach(() => jest.clearAllMocks());
@@ -120,12 +122,48 @@ describe('survey deadline block', () => {
           where: {
             name: { not: null },
             startDate: { lte: utcDate('2026-10-09') },
-            endDate: { lte: utcDate('2026-10-11') },
+            endDate: { not: null },
             excludedClasses: { none: { classId: 'class-1' } },
             classSurveys: { none: { classId: 'class-1' } },
           },
         }),
       );
+    });
+    it('approved extension (hạn riêng) pushes the class out of the block window', async () => {
+      prisma.class.findUnique.mockResolvedValue({
+        status: ClassStatus.running,
+        sessions: [{ date: utcDate('2026-09-01') }],
+        teachers: [{ createdAt: new Date('2026-09-01T03:00:00.000Z') }],
+      });
+      prisma.survey.findMany.mockResolvedValue([
+        {
+          id: 'survey-1',
+          name: 'Khảo sát 10',
+          endDate: utcDate('2026-10-11'),
+          createdAt: new Date('2026-10-01T03:00:00.000Z'),
+        },
+        {
+          id: 'survey-far',
+          name: 'Còn xa hạn',
+          endDate: utcDate('2026-10-30'),
+          createdAt: new Date('2026-10-01T03:00:00.000Z'),
+        },
+      ]);
+      prisma.surveyDeadlineExtension.findMany.mockResolvedValueOnce([
+        {
+          classId: 'class-1',
+          surveyId: 'survey-1',
+          requestedDate: utcDate('2026-10-20'),
+        },
+      ]);
+
+      await expect(
+        findSurveysBlockingSessionCreation(
+          prisma as never,
+          { classId: 'class-1', staffId: 'staff-1' },
+          new Date('2026-10-09T17:00:00.000Z'),
+        ),
+      ).resolves.toEqual([]);
     });
   });
 
@@ -133,6 +171,7 @@ describe('survey deadline block', () => {
     const prisma = {
       class: { findMany: jest.fn() },
       survey: { findMany: jest.fn() },
+      surveyDeadlineExtension: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const now = new Date('2026-10-09T17:00:00.000Z');
 
@@ -205,7 +244,10 @@ describe('survey deadline block', () => {
         expect.objectContaining({
           where: {
             status: ClassStatus.running,
-            teachers: { some: { teacherId: 'staff-1' } },
+            // Gia sư đã bị gỡ khỏi lớp (class_teachers.status = inactive) không bị chặn.
+            teachers: {
+              some: { teacherId: 'staff-1', ...ACTIVE_STANDING_TEACHER },
+            },
           },
         }),
       );
@@ -214,7 +256,7 @@ describe('survey deadline block', () => {
           where: {
             name: { not: null },
             startDate: { lte: utcDate('2026-10-09') },
-            endDate: { lte: utcDate('2026-10-11') },
+            endDate: { not: null },
           },
         }),
       );

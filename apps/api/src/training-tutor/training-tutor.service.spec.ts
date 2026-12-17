@@ -382,6 +382,7 @@ describe('TrainingTutorService', () => {
           canEditAccountHandle: false,
           canManageMeetLink: true,
           canViewBonuses: true,
+          canManageBonuses: true,
         },
       });
       expectNoHiddenKeys(result, HIDDEN_STAFF_KEYS);
@@ -560,6 +561,7 @@ describe('TrainingTutorService', () => {
           canEditAccountHandle: false,
           canManageMeetLink: false,
           canViewBonuses: false,
+          canManageBonuses: false,
         },
       });
       expect(mockPrisma.staffInfo.findUnique).not.toHaveBeenCalled();

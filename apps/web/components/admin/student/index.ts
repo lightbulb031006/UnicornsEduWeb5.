@@ -14,3 +14,11 @@ export { default as StudentWalletHistoryPopup } from "./StudentWalletHistoryPopu
 export { default as StudentExamCard } from "./StudentExamCard";
 export { default as StudentClassTuitionPopup } from "./StudentClassTuitionPopup";
 export { default as StudentDevicePopup } from "./StudentDevicePopup";
+export { default as LinkUniojAccountPopup } from "./LinkUniojAccountPopup";
+export { default as LinkMoodleAccountPopup } from "./LinkMoodleAccountPopup";
+export { default as LinkPartnerAccountPopup } from "./LinkPartnerAccountPopup";
+export {
+    default as CreatePartnerAccountDialog,
+    type PartnerAccountTarget,
+} from "./CreatePartnerAccountDialog";
+export { default as StudentMoodleSyncBadge } from "./StudentMoodleSyncBadge";

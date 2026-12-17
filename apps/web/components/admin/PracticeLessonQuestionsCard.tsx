@@ -3,7 +3,18 @@
 import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ChevronDown, ChevronUp, Headphones, Layers, Plus, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  CornerUpLeft,
+  Headphones,
+  Layers,
+  Plus,
+  Rows3,
+  SquareArrowRight,
+  Trash2,
+} from "lucide-react";
 import { practiceLessonQuestionKeys, sharedMaterialKeys } from "@/lib/query-keys";
 import * as classApi from "@/lib/apis/class.api";
 import * as sharedMaterialApi from "@/lib/apis/shared-material.api";
@@ -14,7 +25,30 @@ import {
   itExamBreakdown,
   orderExamQuestions,
 } from "@/lib/exam-layout";
-import { moveUnit, practiceUnits, segmentsByUnit } from "@/lib/practice-units";
+import {
+  compoundNumbers,
+  layoutItems,
+  layoutLabels,
+  layoutUnits,
+  moveIntoCompound,
+  moveOutOfCompound,
+  moveUnit,
+  practiceUnits,
+  segmentsByUnit,
+  swapChildren,
+  swapUnits,
+  type LayoutUnit,
+} from "@/lib/practice-units";
+import { useLessonCompounds } from "@/lib/hooks/useLessonCompounds";
+import { CompoundQuestionDialog } from "@/components/admin/compound-question/CompoundQuestionDialog";
+import {
+  CompoundUnitCard,
+  MoveIntoCompoundPicker,
+} from "@/components/admin/compound-question/CompoundUnitCard";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogBody,
+} from "@/components/ui/ResponsiveDialog";
 import { getMutationErrorMessage } from "@/lib/mutation-feedback";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,6 +57,12 @@ import { ElectiveGroupSettings } from "@/components/admin/ElectiveGroupSettings"
 import { AddPracticeQuestionDialog } from "@/components/admin/practice-lesson/AddPracticeQuestionDialog";
 import { ExamStructureSummary } from "@/components/admin/practice-lesson/ExamStructureSummary";
 import { PracticeQuestionLinkItem } from "@/components/admin/practice-lesson/PracticeQuestionLinkItem";
+import {
+  LessonScoringBar,
+  ScoreCellInput,
+} from "@/components/admin/practice-lesson/LessonScoringBar";
+import { useLessonScoringDraft } from "@/components/admin/practice-lesson/useLessonScoringDraft";
+import { formatPoints } from "@/lib/lesson-scoring";
 import SetHeaderPreview from "@/components/admin/question-bank/SetHeaderPreview";
 import type {
   QuestionLink,
@@ -116,6 +156,32 @@ function SectionHeader({ title, count }: { title: string; count: number }) {
       <h4 className="text-sm font-semibold text-text-primary">{title}</h4>
       <span className="shrink-0 text-xs text-text-muted">{count} câu</span>
     </div>
+  );
+}
+
+/** Nút nhỏ trên thanh câu: đưa câu vào / ra câu lớn (JP). */
+function LinkActionButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="inline-flex size-9 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-primary/10 hover:text-primary disabled:pointer-events-none disabled:opacity-30 sm:size-8"
+    >
+      {children}
+    </button>
   );
 }
 
@@ -268,8 +334,21 @@ export function PracticeLessonQuestionsCard({
   const isAbsolute = appConfig?.scoring === "absolute_it";
   const weighted = appConfig?.questionWeights ?? false;
   const [showAddDialog, setShowAddDialog] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>("full");
+  // JP: tiết có thang điểm gia sư đặt (đơn vị 1/100) thay cho chia 100 theo trọng số.
+  const customTotal = weighted ? (summary?.customTotalPoints ?? null) : null;
+  const [viewMode, setViewMode] = useState<ViewMode>("compact");
   const { confirm, dialog } = useConfirmDialog();
+  // Câu lớn (JP): yêu cầu chung + các ý; bố cục lưu qua PUT /layout.
+  const compoundMode = appConfig?.compoundQuestions ?? false;
+  const compoundOps = useLessonCompounds(lessonId, compoundMode, invalidate);
+  const [compoundDialog, setCompoundDialog] = useState<
+    { mode: "create" } | { mode: "edit"; id: string } | null
+  >(null);
+  const [addChildTarget, setAddChildTarget] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
+  const [movingLinkId, setMovingLinkId] = useState<string | null>(null);
   const removeSet = useMutation({
     mutationFn: (setId: string) =>
       classApi.removePracticeLessonQuestionSet(lessonId, setId),
@@ -286,6 +365,24 @@ export function PracticeLessonQuestionsCard({
     queryKey: sharedMaterialKeys.course(courseId),
     queryFn: () => sharedMaterialApi.getSharedMaterials(courseId),
     enabled: links.some((link) => link.question.sharedMaterial),
+  });
+
+  // ── Thang điểm sửa thẳng trên đề (JP) ── (hook đứng trước early return)
+  // Thứ tự câu/ý khớp màn soạn: câu lớn theo bố cục, không thì theo thứ tự đề.
+  const scoringIds = compoundMode
+    ? layoutUnits(links, compoundOps.compounds).flatMap((unit) =>
+        unit.links.map((l) => l.id),
+      )
+    : orderExamQuestions(
+        links.map((link) => ({ ...link, type: link.question.type })),
+      ).map((link) => link.id);
+  const scoring = useLessonScoringDraft({
+    lessonId,
+    links,
+    orderedIds: scoringIds,
+    customTotal,
+    assigned: Boolean(assigned),
+    onSaved: invalidate,
   });
 
   if (isLoading) {
@@ -387,6 +484,199 @@ export function PracticeLessonQuestionsCard({
     if (ok) removeSet.mutate(setId);
   };
 
+  // ── Câu lớn (JP) ──
+  const cUnits: LayoutUnit<QuestionLink>[] = compoundMode
+    ? layoutUnits(links, compoundOps.compounds)
+    : [];
+  const cLabels = layoutLabels(cUnits);
+  const cNumbers = compoundNumbers(cUnits);
+
+  const showScoring = weighted && (canEdit ? scoring.enabled : customTotal != null);
+  const scoreSlotOf = (link: QuestionLink, label: string) => {
+    if (!showScoring) return undefined;
+    if (!canEdit) {
+      return (
+        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+          {formatPoints(link.score ?? 0)} điểm
+        </span>
+      );
+    }
+    return (
+      <ScoreCellInput
+        value={scoring.valueOf(link.id)}
+        onChange={(text) => scoring.setScore(link.id, text)}
+        label={`Điểm câu ${label}`}
+        disabled={scoring.isSaving}
+      />
+    );
+  };
+  const compoundById = new Map(compoundOps.compounds.map((c) => [c.id, c]));
+  const compoundGapNumbers = new Map(
+    links.map((link) => [link.questionId, Number(cLabels.get(link.id))] as const),
+  );
+  const layoutBusy = compoundOps.setLayout.isPending;
+  const saveLayout = async (next: LayoutUnit<QuestionLink>[]) => {
+    if (!(await confirmAssigned())) return;
+    compoundOps.setLayout.mutate(layoutItems(next));
+  };
+  const requestRemoveCompound = async (id: string, label: string, count: number) => {
+    const ok = await confirm({
+      title: `Gỡ ${label}?`,
+      description:
+        (count > 0
+          ? `Gỡ câu lớn cùng ${count} ý khỏi đề. Câu vẫn còn trong ngân hàng.`
+          : "Gỡ câu lớn khỏi đề.") +
+        (assigned ? " Đề đã giao cho lớp — lượt làm bắt đầu sau sẽ không còn câu này." : ""),
+      confirmLabel: "Gỡ câu lớn",
+      variant: "destructive",
+    });
+    if (ok) compoundOps.remove.mutate(id);
+  };
+  const editingCompound =
+    compoundDialog?.mode === "edit" ? compoundById.get(compoundDialog.id) : undefined;
+  const compoundOptions = cUnits.flatMap((unit) =>
+    unit.kind === "compound"
+      ? [{ id: unit.compoundId, label: `Câu ${cNumbers.get(unit.compoundId)}` }]
+      : [],
+  );
+
+  const renderCompoundLink = (
+    link: QuestionLink,
+    opts: {
+      canMoveUp: boolean;
+      canMoveDown: boolean;
+      onMove: (direction: -1 | 1) => void;
+      extra?: ReactNode;
+    },
+  ) => (
+    <PracticeQuestionLinkItem
+      key={link.id}
+      link={link}
+      label={`Câu ${cLabels.get(link.id)}`}
+      lessonId={lessonId}
+      courseId={courseId}
+      canEdit={canEdit}
+      assigned={assigned}
+      hasElectives={false}
+      isAbsolute={false}
+      weighted={weighted}
+      scoreSlot={scoreSlotOf(link, cLabels.get(link.id) ?? "")}
+      compact={viewMode === "compact"}
+      canMoveUp={opts.canMoveUp && !layoutBusy}
+      canMoveDown={opts.canMoveDown && !layoutBusy}
+      onMove={opts.onMove}
+      confirm={confirm}
+      onSaved={invalidate}
+      extraActions={opts.extra}
+    />
+  );
+
+  const renderCompoundList = () => (
+    <ul className="space-y-2">
+      {cUnits.map((unit, ui) => {
+        const canMoveUp = ui > 0 && !layoutBusy;
+        const canMoveDown = ui < cUnits.length - 1 && !layoutBusy;
+        const moveTop = (direction: -1 | 1) =>
+          void saveLayout(swapUnits(cUnits, ui, direction));
+        if (unit.kind === "compound") {
+          const compound = compoundById.get(unit.compoundId);
+          const number = cNumbers.get(unit.compoundId) ?? 0;
+          if (!compound) return null;
+          return (
+            <CompoundUnitCard
+              key={unit.compoundId}
+              number={number}
+              prompt={compound.prompt}
+              weight={weighted ? compound.points : undefined}
+              scoreLabel={
+                showScoring
+                  ? `${formatPoints(
+                      scoring.sumOf(unit.links.map((l) => l.id)) ?? 0,
+                    )} điểm`
+                  : undefined
+              }
+              count={unit.links.length}
+              canEdit={canEdit}
+              canMoveUp={canMoveUp}
+              canMoveDown={canMoveDown}
+              onMove={moveTop}
+              onEdit={() => setCompoundDialog({ mode: "edit", id: compound.id })}
+              onRemove={() =>
+                void requestRemoveCompound(compound.id, `Câu ${number}`, unit.links.length)
+              }
+              onAddChild={() =>
+                setAddChildTarget({ id: compound.id, label: `Câu ${number}` })
+              }
+            >
+              {unit.links.map((link, li) =>
+                renderCompoundLink(link, {
+                  canMoveUp: li > 0,
+                  canMoveDown: li < unit.links.length - 1,
+                  onMove: (direction) =>
+                    void saveLayout(swapChildren(cUnits, ui, li, direction)),
+                  extra: (
+                    <LinkActionButton
+                      label="Đưa ý ra khỏi câu lớn"
+                      disabled={layoutBusy}
+                      onClick={() => void saveLayout(moveOutOfCompound(cUnits, link.id))}
+                    >
+                      <CornerUpLeft className="size-4" aria-hidden />
+                    </LinkActionButton>
+                  ),
+                }),
+              )}
+            </CompoundUnitCard>
+          );
+        }
+        if (unit.kind === "set") {
+          const set = setsById.get(unit.setId);
+          const setTitle = unit.links[0]?.question.sharedMaterial?.title ?? "Bộ câu hỏi";
+          return (
+            <SetUnitCard
+              key={unit.setId}
+              title={setTitle}
+              count={unit.links.length}
+              hasAudio={Boolean(set?.audio)}
+              preview={
+                viewMode === "full" && set ? (
+                  <SetHeaderPreview set={set} gapNumbers={compoundGapNumbers} />
+                ) : null
+              }
+              canEdit={canEdit}
+              canMoveUp={canMoveUp}
+              canMoveDown={canMoveDown}
+              onMove={moveTop}
+              onRemove={() => void requestRemoveSet(unit.setId, setTitle)}
+            >
+              {unit.links.map((link) =>
+                renderCompoundLink(link, {
+                  canMoveUp: false,
+                  canMoveDown: false,
+                  onMove: () => undefined,
+                }),
+              )}
+            </SetUnitCard>
+          );
+        }
+        const [link] = unit.links;
+        return renderCompoundLink(link, {
+          canMoveUp,
+          canMoveDown,
+          onMove: moveTop,
+          extra:
+            compoundOptions.length > 0 ? (
+              <LinkActionButton
+                label="Đưa câu vào câu lớn"
+                disabled={layoutBusy}
+                onClick={() => setMovingLinkId(link.id)}
+              >
+                <SquareArrowRight className="size-4" aria-hidden />
+              </LinkActionButton>
+            ) : null,
+        });
+      })}
+    </ul>
+  );
 
   type View = (typeof layout)[number];
   const renderHeaders = (view: View) => (
@@ -425,6 +715,7 @@ export function PracticeLessonQuestionsCard({
         hasElectives={hasElectives}
         isAbsolute={isAbsolute}
         weighted={weighted}
+        scoreSlot={scoreSlotOf(view.question, String(view.number))}
         compact={viewMode === "compact"}
         canMoveUp={canMoveUnit(unitIndex, -1)}
         canMoveDown={canMoveUnit(unitIndex, 1)}
@@ -459,12 +750,21 @@ export function PracticeLessonQuestionsCard({
           </h3>
           <p className="mt-0.5 text-xs text-text-secondary">
             {summary?.totalQuestions ?? links.length} câu hỏi
-            {isAbsolute || !summary
+            {compoundMode && compoundOps.compounds.length > 0
+              ? ` · ${compoundOps.compounds.length} câu lớn`
+              : isAbsolute || !summary || showScoring
               ? ""
               : weighted
                 ? ` · Tổng trọng số: ${summary.totalWeight}`
                 : ` · Tổng điểm: ${summary.totalPoints}`}
+            {customTotal != null ? ` · Tổng điểm: ${formatPoints(customTotal)}` : ""}
           </p>
+          {!canEdit && customTotal != null && summary && summary.scoreSum !== customTotal ? (
+            <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-warning">
+              <AlertTriangle className="size-3.5" aria-hidden />
+              Điểm các câu ({formatPoints(summary.scoreSum)}) chưa khớp tổng.
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {links.length > 0 ? (
@@ -475,6 +775,16 @@ export function PracticeLessonQuestionsCard({
               target={{ kind: "lesson", lessonId }}
               disabled={links.length === 0}
             />
+          ) : null}
+          {canEdit && compoundMode ? (
+            <button
+              type="button"
+              onClick={() => setCompoundDialog({ mode: "create" })}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-primary/40 px-3 text-sm font-medium text-primary hover:bg-primary/10"
+            >
+              <Rows3 className="size-4" aria-hidden />
+              Thêm câu lớn
+            </button>
           ) : null}
           {canEdit ? (
             <button
@@ -488,6 +798,10 @@ export function PracticeLessonQuestionsCard({
           ) : null}
         </div>
       </div>
+
+      {canEdit && weighted && links.length > 0 ? (
+        <LessonScoringBar draft={scoring} />
+      ) : null}
 
       {isAbsolute && links.length > 0 ? (
         <ExamStructureSummary
@@ -524,7 +838,9 @@ export function PracticeLessonQuestionsCard({
         </details>
       ) : null}
 
-      {links.length === 0 ? (
+      {compoundMode && (links.length > 0 || compoundOps.compounds.length > 0) ? (
+        renderCompoundList()
+      ) : links.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border-default p-6 text-center">
           <p className="text-sm text-text-secondary">Chưa có câu hỏi nào trong đề.</p>
           {canEdit ? (
@@ -587,6 +903,59 @@ export function PracticeLessonQuestionsCard({
           onClose={() => setShowAddDialog(false)}
           onAdded={invalidate}
         />
+      ) : null}
+      {addChildTarget ? (
+        <AddPracticeQuestionDialog
+          lessonId={lessonId}
+          courseId={courseId}
+          existingLinkQuestionIds={links.map((l) => l.questionId)}
+          existingSetIds={[]}
+          assigned={assigned}
+          compound={addChildTarget}
+          onClose={() => setAddChildTarget(null)}
+          onAdded={invalidate}
+        />
+      ) : null}
+      {compoundDialog && (compoundDialog.mode === "create" || editingCompound) ? (
+        <CompoundQuestionDialog
+          title={
+            compoundDialog.mode === "create"
+              ? "Thêm câu lớn"
+              : `Sửa Câu ${cNumbers.get(editingCompound!.id) ?? ""}`
+          }
+          initial={editingCompound}
+          showWeight={weighted && !showScoring}
+          pending={compoundOps.create.isPending || compoundOps.update.isPending}
+          onClose={() => setCompoundDialog(null)}
+          onSubmit={(data) => {
+            const done = { onSuccess: () => setCompoundDialog(null) };
+            if (compoundDialog.mode === "create") compoundOps.create.mutate(data, done);
+            else compoundOps.update.mutate({ id: compoundDialog.id, data }, done);
+          }}
+        />
+      ) : null}
+      {movingLinkId ? (
+        <ResponsiveDialog
+          size="sm"
+          labelledBy="move-into-compound-title"
+          onBackdropClick={() => setMovingLinkId(null)}
+        >
+          <div className="border-b border-border-default px-4 py-3">
+            <h3 id="move-into-compound-title" className="text-sm font-semibold text-text-primary">
+              Đưa Câu {cLabels.get(movingLinkId)} vào câu lớn
+            </h3>
+          </div>
+          <ResponsiveDialogBody>
+            <MoveIntoCompoundPicker
+              options={compoundOptions}
+              onPick={(compoundId) => {
+                const linkId = movingLinkId;
+                setMovingLinkId(null);
+                void saveLayout(moveIntoCompound(cUnits, linkId, compoundId));
+              }}
+            />
+          </ResponsiveDialogBody>
+        </ResponsiveDialog>
       ) : null}
       {dialog}
     </div>

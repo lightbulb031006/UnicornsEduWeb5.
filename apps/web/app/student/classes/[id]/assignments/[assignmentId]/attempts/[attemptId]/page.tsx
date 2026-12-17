@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import CompoundBlock from "@/components/student/CompoundBlock";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +25,7 @@ import {
   isElectiveConflict,
   materialHeaders,
   materialSegments,
+  compoundSegments,
 } from "@/lib/exam-layout";
 import { AttemptAudioProvider } from "@/components/student/AttemptAudio";
 import MaterialBlock from "@/components/student/MaterialBlock";
@@ -406,7 +408,11 @@ function StudentAttemptInProgress({
     attempt.electiveGroupNames,
   );
   const labelOf = (n: number) => layout[n - 1]?.shortLabel ?? String(n);
-  const materials = materialHeaders(questions, (q) => q.sharedMaterial);
+  const materials = materialHeaders(
+    questions,
+    (q) => q.sharedMaterial,
+    (i) => layout[i]?.number ?? i + 1,
+  );
   const gapNumbers = new Map(
     layout.map((view) => [view.question.questionId, view.number]),
   );
@@ -544,16 +550,23 @@ function StudentAttemptInProgress({
           )}
 
           <div className="space-y-3">
-            {materialSegments(materials).map(({ header, indices }) => {
+            {compoundSegments(
+              materialSegments(materials),
+              questions,
+              (q) => q.compound,
+              (i) => layout[i]?.number ?? i + 1,
+            ).map(({ header, indices, compound }) => {
               const first = layout[indices[0]];
               const questionsOf = indices.map((idx) => {
                 const view = layout[idx];
                 return (
                   <StudentAttemptQuestion
                     key={view.question.questionId}
+                    nested={compound !== null}
                     question={view.question}
                     index={idx}
                     number={view.number}
+                    label={view.label}
                     scoring={attempt.scoring}
                     disabled={questionsDisabled}
                     reveal={closed && attempt.resultsReleased}
@@ -584,6 +597,8 @@ function StudentAttemptInProgress({
                     >
                       {questionsOf}
                     </MaterialBlock>
+                  ) : compound ? (
+                    <CompoundBlock {...compound}>{questionsOf}</CompoundBlock>
                   ) : (
                     questionsOf
                   )}

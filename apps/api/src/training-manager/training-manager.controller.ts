@@ -73,11 +73,15 @@ export class TrainingManagerController {
   @ApiOperation({
     summary: 'Assign class training manager and rate percent',
     description:
-      'Giao / gỡ Quản lý lớp: Admin và Trưởng ban Đào tạo trên mọi lớp (#277). Sửa % trợ cấp quản lý lớp: chỉ Admin (#276). Chỉ kiểm phần thật sự đổi so với giá trị hiện tại (gửi lại % cũ không bị chặn).',
+      'Giao / gỡ Quản lý lớp: Admin và Trưởng ban Đào tạo trên mọi lớp (#277). Sửa % trợ cấp quản lý lớp: Admin và Trưởng ban Đào tạo (không sửa % của lớp mà chính mình là Quản lý lớp). Chỉ kiểm phần thật sự đổi so với giá trị hiện tại (gửi lại % cũ không bị chặn). Lớp có Quản lý lớp thì % phải > 0 — gán quản lý với % trống → 400.',
   })
   @ApiParam({ name: 'id', description: 'Class ID' })
   @ApiBody({ description: 'Training manager assignment payload' })
   @ApiResponse({ status: 200, description: 'Updated class training manager.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Lớp có Quản lý lớp nhưng % trợ cấp quản lý lớp trống / ≤ 0.',
+  })
   @ApiResponse({
     status: 403,
     description:
@@ -148,6 +152,8 @@ export class TrainingManagerController {
   @Patch('training-manager/staff/:staffId/sessions/:sessionId/rate')
   @ApiOperation({
     summary: 'Adjust training manager rate percent of one unpaid session',
+    description:
+      'Admin và Trưởng ban Đào tạo; Trưởng ban không sửa buổi mà chính mình là Quản lý lớp.',
   })
   @ApiParam({ name: 'staffId', description: 'Training staff ID' })
   @ApiParam({ name: 'sessionId', description: 'Session ID' })

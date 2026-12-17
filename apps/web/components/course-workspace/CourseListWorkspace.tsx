@@ -1,5 +1,6 @@
 "use client";
 
+import { sameMoodleCourseUrls } from "@/lib/moodle-course-urls";
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +8,8 @@ import * as classApi from "@/lib/apis/class.api";
 import {
   CourseFormPopup,
   CourseOneTimeBadge,
+  CourseRecordingBadge,
+  CourseUniojUnlinkedBadge,
   type CourseFormValues,
 } from "@/components/admin/class";
 import { Switch } from "@/components/ui/switch";
@@ -110,9 +113,19 @@ export default function CourseListWorkspace({
             name: values.name,
             sort_order: values.sortOrder,
             default_duration_days: values.defaultDurationDays,
+            record_sessions: values.recordSessions,
             ...(capabilities.canChangeCourseSaleMode &&
             values.isOneTime !== editingCourse.isOneTime
               ? { is_one_time: values.isOneTime }
+              : {}),
+            ...(capabilities.canChangeCourseUniojLink &&
+            values.uniojLinked !== (editingCourse.uniojLinked ?? true)
+              ? { unioj_linked: values.uniojLinked }
+              : {}),
+            ...(capabilities.canChangeCourseMoodleLink &&
+            values.moodleCourseUrls &&
+            !sameMoodleCourseUrls(values.moodleCourseUrls, editingCourse.moodleCourseUrls ?? [])
+              ? { moodle_course_urls: values.moodleCourseUrls }
               : {}),
           }),
         onSuccess: invalidateCourseData,
@@ -129,8 +142,12 @@ export default function CourseListWorkspace({
           name: values.name,
           sort_order: values.sortOrder,
           default_duration_days: values.defaultDurationDays,
+          record_sessions: values.recordSessions,
           ...(capabilities.canChangeCourseSaleMode && values.isOneTime
             ? { is_one_time: true }
+            : {}),
+          ...(capabilities.canChangeCourseUniojLink && !values.uniojLinked
+            ? { unioj_linked: false }
             : {}),
         }),
       onSuccess: invalidateCourseData,
@@ -242,6 +259,8 @@ export default function CourseListWorkspace({
                         </span>
                       ) : null}
                       <CourseOneTimeBadge isOneTime={course.isOneTime} />
+                      <CourseRecordingBadge recordSessions={course.recordSessions} />
+                      <CourseUniojUnlinkedBadge uniojLinked={course.uniojLinked} />
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                       <span>Thứ tự: {course.sortOrder}</span>
@@ -299,6 +318,8 @@ export default function CourseListWorkspace({
           onClose={() => setFormOpen(false)}
           onSubmit={handleSubmit}
           canChangeSaleMode={capabilities.canChangeCourseSaleMode}
+          canChangeUniojLink={capabilities.canChangeCourseUniojLink}
+          canChangeMoodleLink={capabilities.canChangeCourseMoodleLink}
         />
       ) : null}
       {dialog}

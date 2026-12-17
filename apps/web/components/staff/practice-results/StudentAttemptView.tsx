@@ -27,6 +27,7 @@ import {
   useConfirmDialog,
 } from "@/components/ui/ConfirmDialog";
 import MaterialBlock from "@/components/student/MaterialBlock";
+import CompoundBlock from "@/components/student/CompoundBlock";
 import StudentAttemptQuestion from "@/components/student/StudentAttemptQuestion";
 import { useQueryErrorToast } from "@/hooks/use-query-error-toast";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
@@ -35,6 +36,7 @@ import {
   buildExamLayout,
   materialHeaders,
   materialSegments,
+  compoundSegments,
   touchedElectiveGroups,
 } from "@/lib/exam-layout";
 import { formatVnDayMonthTime } from "@/lib/formatters";
@@ -53,7 +55,11 @@ import {
 import AttemptResultGrid from "./AttemptResultGrid";
 import EssayGradeForm from "./EssayGradeForm";
 
-const OUTCOME_SUMMARY: { outcome: QuestionOutcome; label: string; className: string }[] = [
+const OUTCOME_SUMMARY: {
+  outcome: QuestionOutcome;
+  label: string;
+  className: string;
+}[] = [
   { outcome: "correct", label: "đúng", className: "text-success" },
   { outcome: "partial", label: "một phần", className: "text-warning" },
   { outcome: "wrong", label: "sai", className: "text-error" },
@@ -84,7 +90,8 @@ function attemptDurationMs(detail: StaffAttemptDetailDto): number | null {
   if (!detail.submittedAt) return null;
   return Math.max(
     0,
-    new Date(detail.submittedAt).getTime() - new Date(detail.startedAt).getTime(),
+    new Date(detail.submittedAt).getTime() -
+      new Date(detail.startedAt).getTime(),
   );
 }
 
@@ -98,8 +105,10 @@ function gradingLockReason(
   selected: StaffAttemptOptionDto,
 ): string | null {
   if (selected.gradable) return null;
-  if (info.inProgress) return "Học sinh đang làm lượt mới — chưa chấm được lượt đã nộp.";
-  if (selected.id !== info.attempts[0]?.id) return "Chỉ chấm được lượt mới nhất.";
+  if (info.inProgress)
+    return "Học sinh đang làm lượt mới — chưa chấm được lượt đã nộp.";
+  if (selected.id !== info.attempts[0]?.id)
+    return "Chỉ chấm được lượt mới nhất.";
   return null;
 }
 
@@ -145,7 +154,8 @@ function AttemptSummary({
       </div>
       {hasEssay ? (
         <p className="mt-1 text-sm tabular-nums text-text-muted">
-          Trắc nghiệm {formatScoreValue(detail.autoGradedScore ?? 0, detail.scoring)}
+          Trắc nghiệm{" "}
+          {formatScoreValue(detail.autoGradedScore ?? 0, detail.scoring)}
           {" · Tự luận "}
           {detail.hasUngradedEssay
             ? `${formatScoreValue(detail.essayScore ?? 0, detail.scoring)} (chưa đủ)`
@@ -156,7 +166,9 @@ function AttemptSummary({
         <div>
           <dt className="text-xs text-text-muted">Nộp lúc</dt>
           <dd className="tabular-nums text-text-primary">
-            {detail.submittedAt ? formatVnDayMonthTime(detail.submittedAt) : "—"}
+            {detail.submittedAt
+              ? formatVnDayMonthTime(detail.submittedAt)
+              : "—"}
           </dd>
         </div>
         <div>
@@ -186,7 +198,11 @@ function AttemptSummary({
  * Màn Bài làm của một học sinh (phía dạy): bộ chọn lượt + hai chế độ Xem | Chấm
  * điểm. URL giữ lượt (`luot`), chế độ (`che-do=cham`) và bộ lọc danh sách (`loc`).
  */
-export default function StudentAttemptView({ routeBase }: { routeBase: string }) {
+export default function StudentAttemptView({
+  routeBase,
+}: {
+  routeBase: string;
+}) {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -200,7 +216,9 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
   const listHref = practiceResultsHref(routeBase, assignmentId, filter);
 
   const { confirm, dialog } = useConfirmDialog();
-  const [dirtyIds, setDirtyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [dirtyIds, setDirtyIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const dirtyRef = useRef(dirtyIds);
   useEffect(() => {
     dirtyRef.current = dirtyIds;
@@ -218,7 +236,12 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
     });
   }, []);
 
-  const attemptsKey = ["practice-student-attempts", classId, assignmentId, studentId];
+  const attemptsKey = [
+    "practice-student-attempts",
+    classId,
+    assignmentId,
+    studentId,
+  ];
   const statsKey = ["practice-stats", classId, assignmentId];
 
   const attemptsQuery = useQuery({
@@ -229,7 +252,12 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
   const attempts = info?.attempts ?? [];
   const selected =
     attempts.find((a) => a.id === requestedAttemptId) ?? attempts[0] ?? null;
-  const detailKey = ["practice-staff-attempt", classId, assignmentId, selected?.id];
+  const detailKey = [
+    "practice-staff-attempt",
+    classId,
+    assignmentId,
+    selected?.id,
+  ];
 
   const detailQuery = useQuery({
     queryKey: detailKey,
@@ -241,17 +269,25 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
     queryFn: () => getPracticeStats(classId, assignmentId),
   });
 
-  useQueryErrorToast(attemptsQuery.isError, "Không tải được bài làm của học sinh.");
+  useQueryErrorToast(
+    attemptsQuery.isError,
+    "Không tải được bài làm của học sinh.",
+  );
   useQueryErrorToast(detailQuery.isError, "Không tải được lượt làm bài.");
 
-  const detail = detailQuery.data?.id === selected?.id ? detailQuery.data : undefined;
+  const detail =
+    detailQuery.data?.id === selected?.id ? detailQuery.data : undefined;
   const gradable = Boolean(selected?.gradable && detail?.gradable);
   const grading = gradingRequested && gradable;
 
   const layout = useMemo(
     () =>
       detail
-        ? buildExamLayout(detail.questions, detail.scoring, detail.electiveGroupNames)
+        ? buildExamLayout(
+            detail.questions,
+            detail.scoring,
+            detail.electiveGroupNames,
+          )
         : [],
     [detail],
   );
@@ -263,7 +299,10 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
     () => touchedElectiveGroups(detail?.questions ?? []),
     [detail],
   );
-  const counts = useMemo(() => outcomeCounts(detail?.questions ?? []), [detail]);
+  const counts = useMemo(
+    () => outcomeCounts(detail?.questions ?? []),
+    [detail],
+  );
 
   const nextPending = statsQuery.data
     ? nextPendingStudent(statsQuery.data.students, studentId)
@@ -275,7 +314,10 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
       })
     : null;
 
-  const navigate = async (opts: { attemptId: string | null; grading: boolean }) => {
+  const navigate = async (opts: {
+    attemptId: string | null;
+    grading: boolean;
+  }) => {
     if (!(await confirmUnsavedClose(confirm, dirty))) return;
     router.replace(
       studentAttemptHref(routeBase, assignmentId, studentId, {
@@ -308,13 +350,21 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
         grading: true,
         filter,
       });
-      toast.success(`Đã chấm xong bài của ${info?.studentName ?? "học sinh"}.`, {
-        action: { label: "Học sinh tiếp theo", onClick: () => router.push(href) },
-      });
+      toast.success(
+        `Đã chấm xong bài của ${info?.studentName ?? "học sinh"}.`,
+        {
+          action: {
+            label: "Học sinh tiếp theo",
+            onClick: () => router.push(href),
+          },
+        },
+      );
       return;
     }
     toast.success("Đã chấm hết bài chờ chấm.");
-    const otherDirty = [...dirtyRef.current].some((id) => id !== question.attemptAnswerId);
+    const otherDirty = [...dirtyRef.current].some(
+      (id) => id !== question.attemptAnswerId,
+    );
     if (!otherDirty) router.push(listHref);
   };
 
@@ -330,7 +380,9 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
           <ChevronLeft className="size-4" />
           Kết quả
         </Link>
-        <p className="text-sm text-text-muted">Không tải được bài làm của học sinh.</p>
+        <p className="text-sm text-text-muted">
+          Không tải được bài làm của học sinh.
+        </p>
       </div>
     );
   }
@@ -338,8 +390,16 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
   const hasEssay = detail?.questions.some((q) => q.type === "essay") ?? false;
   const lockReason = selected ? gradingLockReason(info, selected) : null;
   const remainingEssays = detail?.questions.filter(isUngradedEssay).length ?? 0;
-  const materials = detail ? materialHeaders(detail.questions, (q) => q.sharedMaterial) : [];
-  const gapNumbers = new Map(layout.map((v) => [v.question.questionId, v.number]));
+  const materials = detail
+    ? materialHeaders(
+        detail.questions,
+        (q) => q.sharedMaterial,
+        (i) => layout[i]?.number ?? i + 1,
+      )
+    : [];
+  const gapNumbers = new Map(
+    layout.map((v) => [v.question.questionId, v.number]),
+  );
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-8 sm:px-6">
@@ -354,7 +414,9 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
             <ChevronLeft className="size-5" />
           </Link>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-semibold text-text-primary">{info.studentName}</h1>
+            <h1 className="truncate font-semibold text-text-primary">
+              {info.studentName}
+            </h1>
             <p className="truncate text-xs text-text-muted">{info.title}</p>
           </div>
         </div>
@@ -366,7 +428,9 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
               options={attempts.map((a) => ({
                 value: a.id,
                 label: attemptOptionLabel(a, info.scoring),
-                selectedLabel: [`Lượt ${a.no}`, attemptTag(a)].filter(Boolean).join(" · "),
+                selectedLabel: [`Lượt ${a.no}`, attemptTag(a)]
+                  .filter(Boolean)
+                  .join(" · "),
               }))}
               ariaLabel="Chọn lượt làm bài"
               buttonClassName="w-full sm:w-64"
@@ -375,7 +439,10 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
               <Tabs
                 value={grading ? "cham" : "xem"}
                 onValueChange={(v) =>
-                  void navigate({ attemptId: selected.id, grading: v === "cham" })
+                  void navigate({
+                    attemptId: selected.id,
+                    grading: v === "cham",
+                  })
                 }
               >
                 <TabsList className="w-full sm:w-auto">
@@ -410,7 +477,9 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
         </div>
       ) : !detail ? (
         detailQuery.isError ? (
-          <p className="mt-4 text-sm text-text-muted">Không tải được lượt làm bài.</p>
+          <p className="mt-4 text-sm text-text-muted">
+            Không tải được lượt làm bài.
+          </p>
         ) : (
           <div className="mt-4 space-y-4">
             <Skeleton className="h-28 w-full rounded-2xl" />
@@ -431,7 +500,12 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
           </aside>
 
           <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-1">
-            {materialSegments(materials).map(({ header, indices }) => {
+            {compoundSegments(
+              materialSegments(materials),
+              detail.questions,
+              (q) => q.compound,
+              (i) => layout[i]?.number ?? i + 1,
+            ).map(({ header, indices, compound }) => {
               const first = layout[indices[0]];
               const questionsOf = indices.map((idx) => {
                 const view = layout[idx];
@@ -444,6 +518,8 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
                       question={gradeHere ? { ...q, feedback: null } : q}
                       index={idx}
                       number={view.number}
+                      label={view.label}
+                      nested={compound !== null}
                       scoring={detail.scoring}
                       disabled
                       reveal
@@ -484,6 +560,8 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
                     >
                       {questionsOf}
                     </MaterialBlock>
+                  ) : compound ? (
+                    <CompoundBlock {...compound}>{questionsOf}</CompoundBlock>
                   ) : (
                     questionsOf
                   )}
@@ -514,7 +592,9 @@ export default function StudentAttemptView({ routeBase }: { routeBase: string })
               href={nextPendingHref}
               className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse transition-colors hover:bg-primary-hover"
             >
-              <span className="hidden sm:inline">Học sinh chờ chấm tiếp theo</span>
+              <span className="hidden sm:inline">
+                Học sinh chờ chấm tiếp theo
+              </span>
               <span className="sm:hidden">Tiếp theo</span>
               <ChevronRight className="size-4" />
             </Link>

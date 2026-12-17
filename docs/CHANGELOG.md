@@ -21,6 +21,14 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 
 ## [Unreleased]
 
+### Đồng bộ Tin → Toán (17/12/2026)
+
+- Gộp 37 commit Tin sau `e3adf5ad` đến `3a7f296a`: ngân hàng câu hỏi theo tab/cuộn tải thêm, editor rich text, sửa điểm danh học sinh đã rời lớp, lịch bù, quyền Quản lý lớp, lương theo lớp, thưởng/phạt cấp dưới và tên đăng nhập mặc định khi tạo học sinh.
+- Giữ profile `math` (thang 100 chia đều, trắc nghiệm một đáp án/tự luận, Kiểm tra trong buổi), thống kê buổi học, thương hiệu Toán, managed DB/Storage và pipeline một instance amd64. UNIOJ/Moodle chỉ bật ở profile IT; tính năng Câu lớn/điểm riêng của JP không bật trên Toán.
+- Nhận cải tiến deploy: khoá chống chạy chồng, credential Docker riêng và pull đủ image trước preflight/recreate; giữ nguyên backup, rehearsal và chặn migration dữ liệu Tin của Toán.
+- Popup nhắc/chặn khảo sát dùng `ResponsiveDialog` chung (focus trap, khoá cuộn, xử lý Escape theo mức chặn); cập nhật test quyền theo API mới và test thành tích theo luồng JSON tạo bản ghi rồi upload ảnh riêng có kiểm tra phạm vi CSKH.
+- Thêm 12 migration gốc từ Tin, chưa chạy trên database Toán trong lượt đồng bộ local. Xem [runbook 17/12](ops/upstream-sync-math-2026-12-17.md) về tác động dữ liệu và kiểm tra trước phát hành. Chưa push/deploy.
+
 ### Fixed
 
 - Khôi phục nút **Thống kê buổi học** trong tab **Buổi học** của chi tiết lớp Toán cho Admin và Trưởng phòng Sale & CSKH. Popup hiển thị các buổi theo tháng và học sinh.
@@ -46,6 +54,424 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 #### Operations
 
 - Thêm runbook đồng bộ [17/11/2026](ops/upstream-sync-math-2026-11-17.md), gồm backup, 8 migration mới, rủi ro dữ liệu và kết quả kiểm thử local. Lần deploy đầu của commit `9aad725f` dừng an toàn trước migration production vì phát hiện migration reset mật khẩu Tin; hotfix bổ sung đường skip có rehearsal. Lần deploy tiếp theo áp dụng migration an toàn nhưng API không khởi động vì `.env` VPS cũ thiếu `LMS_PROFILE`; Compose nay ghim profile Toán để phát hành lại.
+### Changed
+- **Quản lý lớp quản lý tab Chuyên đề của lớp mình (16/12):** nhân sự JP (Trưởng ban Đào tạo kiêm gia sư, là Quản lý lớp của 24 lớp VIP nhưng chỉ dạy lớp Demo) mở tab **Chuyên đề** bị lỗi đỏ *«Không tải được nội dung theo chuyên đề.»* và không thêm được chuyên đề: `validateStaffClassAccess` chỉ cho Admin + gia sư `active` của lớp (`403`), FE vẫn gọi API. Nay `validateStaffClassAccess` cho thêm **Quản lý lớp** (role `training`/`training_head` + `classes.training_manager_staff_id` = mình); `ClassContentController` + `ClassCourseModuleController` dùng `CLASS_CONTENT_STAFF_ROLES` (`teacher`, `training`, `training_head`) để Quản lý lớp không kiêm gia sư qua được guard. Web `/staff/classes/:id`: `canManageContent = isTeacherWorkspaceActor || isManagingTrainer`; `ClassModulesTab` không có quyền → thông báo trung tính, không gọi API (hết lỗi đỏ với CSKH / Trưởng phòng Sale & CSKH / Kế toán / Trưởng ban Đào tạo không quản lý lớp). Thay ghi chú #275 «Tab Chuyên đề giữ quyền gia sư». Test: `course-content.service.spec.ts` (gia sư / Quản lý lớp / Ban Đào tạo không quản lý / CSKH), allowlist Trưởng ban Đào tạo trong `admin-deny-by-default.spec.ts`. Docs: `api/courses.md`, `pages/staff.md`.
+
+### Added: Trưởng phòng Sale & CSKH / Trưởng ban Đào tạo chỉnh thưởng/phạt cấp dưới (14/12)
+
+- API: `POST/PATCH/DELETE /sale-cs-team/members/:staffId/bonuses[/:bonusId]` và `/training/tutors/:id/bonuses[/:bonusId]`. Phạm vi = nhân sự dưới cấp (không phải mình / Admin / người mang role trưởng). Số âm = phạt; luôn «Chờ thanh toán»; khoản đã thanh toán chỉ Admin / Kế toán chi sửa (403). Logic chung `BonusService.createManagedBonus/updateManagedBonus/deleteManagedBonus`, có `action_history`.
+- Cờ `permissions.canManageBonuses` (Sale & CSKH) và `management.permissions.canManageBonuses` (Đào tạo).
+- Web `/staff/staffs/:id`: card «Thưởng tháng» có nút + và form `StaffBonusFormDialog` khi có cờ; `StaffBonusCard` thêm `isRowDeletable` ẩn nút xoá ở dòng đã thanh toán.
+
+### Added: tên đăng nhập mặc định khi tạo học sinh (14/12)
+
+- Popup «Tạo học sinh» (Admin, Trưởng phòng Sale & CSKH, CSKH) tự điền «Tên đăng nhập» = Tên + viết tắt họ đệm + viết tắt tỉnh + năm sinh, bỏ dấu (Vũ Minh Phương – Vũng Tàu – 2006 → `PhuongVMVT2006`). Gõ tay thì giữ, xoá trống thì tự điền lại. `suggestStudentAccountHandle` trong `apps/web/lib/account-handle.ts`.
+
+### Fixed: JP — sửa câu / ý trong tiết thực hành mất kỹ năng (14/12)
+
+- `GET /lessons/:id/questions` không trả `question.skills` → form «Sửa câu hỏi» mở từ màn xếp đề (câu lẻ và ý của câu lớn) không chọn sẵn kỹ năng, bấm Lưu báo «Chọn ít nhất một kỹ năng». `LINK_INCLUDE` thêm `skills`; DTO `QuestionLinkResponseDto.question` / `QuestionLinkQuestion` có `skills`.
+
+### Changed: thời lượng làm bài tiết thực hành nhập số (11/12)
+
+- `PracticeDurationField`: thay dropdown 15–180 phút bằng ô nhập số phút (1–720, khớp giới hạn API). Trang tiết lưu khi rời ô / Enter (Escape bỏ nháp); form tạo tiết giữ validate cũ (sai → nút Tạo disabled).
+
+### Added: JP — gia sư đặt tổng điểm tiết thực hành và điểm từng câu (11/12)
+
+- **Nhu cầu:** tiết thực hành JP luôn quy về thang 100 theo trọng số; gia sư muốn tự đặt tổng (vd 10) và điểm từng câu/ý (vd 0,25).
+- **DB:** `lessons.total_points`, `question_links.score` (INT, đơn vị 1/100 điểm), enum `AttemptScoring` thêm `custom_points`. Migration `20261211090000_jp_custom_lesson_points`.
+- **API:** `PUT /lessons/:lessonId/questions/scoring` (Σ điểm câu phải bằng tổng, phải đủ mọi câu; `totalPoints: null` = tắt). Summary thêm `customTotalPoints`, `scoreSum`; `QuestionLink.score`. Bắt đầu làm bài: tiết có tổng → `scoring = custom_points`, `points_possible` = điểm câu (lệch tổng → chia theo tỉ lệ). Chỉ hồ sơ JP. Không chấm lại bài cũ.
+- **Web:** sửa điểm thẳng trên đề: thanh **Tổng điểm** trên đầu danh sách câu (`LessonScoringBar`, sticky; trống = theo trọng số) + ô điểm cạnh từng câu/ý (`ScoreCellInput`) thay nút trọng số; câu lớn tự cộng điểm ý. Bản nháp `useLessonScoringDraft` (chỉ giữ ô đã gõ), thanh báo đã chia/tổng, **Chia đều**, **Huỷ**, **Lưu điểm** (chỉ bật khi khớp); nhập tổng lần đầu tự chia đều; xoá ô tổng + Lưu = tắt thang điểm. Hiện điểm bài làm `custom_points` 2 chữ số thập phân như IT (`isCentiScoring`).
+- **Test:** jest `practice-lesson-scoring`, `split-total-points`, `attempt.service`; vitest `lesson-scoring`.
+- **Docs:** ADR `docs/adr/2026-12-11-jp-custom-lesson-points.md`, `Database Schema.md`, `api/courses.md`, `Hướng dẫn LMS JP.md`, `CONTEXT.md`.
+
+### Added: đồng bộ học sinh LMS → Moodle THPTQG (instance IT, 13/12)
+
+- **Tài khoản Moodle** (`tinthpt.uniedu.vn`): tạo lúc tạo học sinh (checkbox «Tạo tài khoản Moodle», mặc định không chọn), tạo sau trên hồ sơ (`POST /student/:id/moodle-account`, mật khẩu tạm do người tạo gõ, không lưu), hoặc ghép tài khoản tạo tay (`POST /student/:id/moodle-link`). Quyền: Admin, Trưởng phòng Sale & CSKH, CSKH với học sinh mình chăm sóc.
+- **Liên kết Moodle** của khoá (`courses.moodle_course_urls`, chỉ Admin sửa ở popup sửa khoá). **Quyền Moodle**: học thử/chính thức vào hợp khoá Moodle của các khoá có lớp đang học; học sinh test `[]`; nghỉ học/xoá hồ sơ treo mọi ghi danh.
+- Outbox riêng `moodle_student_sync_events` + cron mỗi phút; dispatcher `StudentAccessSyncService` ghi lệnh cho UNIOJ và Moodle cùng transaction (ADR `2026-12-13-moodle-student-sync-separate-outbox`). Badge hồ sơ «Chưa đồng bộ Moodle» (chờ > 30 phút) / «Lỗi đồng bộ Moodle».
+- Endpoint mới: `GET /moodle-student-sync/status`, `GET /moodle-student-sync/username-check`, `GET /unioj-student-sync/status`, `POST /student/:id/unioj-account`.
+- Env: `MOODLE_API_BASE`, `MOODLE_API_KEY`, `MOODLE_STUDENT_SYNC_ENABLED` (mặc định `false`). Migration `20261213090000_moodle_student_sync`.
+
+### Fixed: chặn ghi đè tài khoản đối tác khi tạo học sinh (13/12)
+
+- `POST /users/student`, `POST /users` (role student): email đang chờ xác thực mà hồ sơ học sinh đã gắn UNIOJ (`uniojUsername` / `uniojExternalId`) hoặc Moodle → chọn tạo tài khoản bên đó trả `409`, không gửi lại `external_id` cũ (trước đây UNIOJ/Moodle upsert theo `external_id` → đổi username + mật khẩu tài khoản đang dùng). Ghi username đối tác + lệnh quyền OJ nay cùng một transaction.
+- `POST /student/:id/unioj-account`, `POST /student/:id/moodle-account`: lệnh thứ hai tới khi lệnh đầu còn chờ đối tác → `409` (trước đây lệnh sau ghi đè mật khẩu tạm của lệnh đầu). Khoá trong tiến trình — prod chạy một container API.
+- Nghiệm thu lại toàn luồng UNIOJ trên staging: `docs/api/unioj-student-sync-request-dot2.md` §8.0 (13/12/2026).
+
+### Changed: tạo tài khoản UNIOJ khi tạo học sinh thành tuỳ chọn (13/12)
+
+- `POST /users/student`, `POST /users` (role student): chỉ tạo tài khoản UNIOJ khi `create_unioj_account: true` (checkbox «Tạo tài khoản OJ», mặc định không chọn). Chọn kèm Moodle → kiểm tra username UNIOJ, tạo Moodle, rồi tạo UNIOJ. Bên nào lỗi → không tạo tài khoản LMS.
+- **Web:** fieldset «Tài khoản hệ thống khác» (`PartnerAccountOptionsFields`, dùng chung cho `/admin/users`, trang Học sinh, `/staff/customer-care-detail`) đổi checkbox thành **công tắc (Switch) bật/tắt** «Tạo tài khoản OJ» / «Tạo tài khoản Moodle», mặc định tắt. Công tắc hiện trên mọi instance IT (`linkAvailable` của `GET /unioj-student-sync/status`, `GET /moodle-student-sync/status`); đồng bộ chưa bật trên server (`enabled: false`) → công tắc khoá kèm ghi chú, thay vì ẩn hẳn như trước. Hook mới `useUniojStudentSyncStatus` trả `{ enabled, linkAvailable }`.
+
+### Changed: gộp Trạng thái + Giai đoạn học trong popup sửa học sinh (instance IT, 13/12)
+
+- Popup **Chỉnh sửa hồ sơ học sinh** trên instance IT chỉ còn một select **Trạng thái**: Học sinh test → Học thử → Học chính thức → Nghỉ học (trước đây có hai select «Trạng thái» và «Giai đoạn học» cạnh nhau). Không đổi DB/API: chọn giai đoạn = `status active` + `learning_stage`; chọn Nghỉ học = `status inactive`, giữ giai đoạn đã lưu. JP/ENG/Lý giữ select Đang học / Nghỉ học. Badge giai đoạn trên trang chi tiết ẩn khi học sinh nghỉ. Helper `lib/student-lifecycle.ts` + test.
+
+### Changed: nút «Tạo học sinh» trên trang Học sinh cho Admin (13/12)
+
+- `/admin/students` (Admin) giờ có nút **Tạo học sinh** ở header, mở `CreateCustomerCareStudentPopup variant="saleCsHead"` (tuỳ chọn gán Người chăm sóc, kèm công tắc OJ/Moodle). Trước đây `canCreateStudent` chỉ bật cho Trưởng phòng Sale & CSKH. `resolveStudentAdminCapabilities`: `canCreateStudent = Admin || Trưởng phòng || CSKH` (khớp quyền `POST /users/student`), cờ mới `createStudentVariant` (`saleCsHead` cho Admin/Trưởng phòng, `customerCare` cho CSKH thuần). CSKH vẫn tạo học sinh ở `/staff/customer-care-detail` (không vào được danh sách `/staff/students`), cùng popup nên có đủ công tắc OJ/Moodle. Test: `admin-shell-access.test.ts`.
+
+### Fixed: ô lương từng gia sư trông như bị khoá (13/12)
+
+- Popup «Chỉnh sửa Gia sư & lương» (`ManagedClassTeachersPopup`, `EditClassTeachersPopup`): ô trợ cấp / scale của gia sư chưa có lương riêng trước đây lấy **số** của mức lớp (vd `180.000`) làm placeholder → nhất là ở dark mode trông như giá trị đã nhập, Backspace không xoá được nên người dùng tưởng ô bị khoá (báo lỗi của Quản lý lớp). Placeholder đổi thành chữ nghiêng «Theo lớp» (mức lớp vẫn hiện ở mục «Mức mặc định của lớp»); placeholder các ô tiền khác (vd «Không trần») cũng in nghiêng. Không đổi logic lưu.
+
+### Changed: Quản lý lớp / Trưởng ban sửa được lương của chính mình theo lớp (13/12)
+
+- **Bỏ khoá «không tự chỉnh lương của chính mình» (#276/#277) ở `PATCH /staff-ops/classes/:id/teacher-pay`.** Quản lý lớp kiêm gia sư phải nhờ Admin mỗi lần đổi mức lớp (ô trợ cấp / scale / trần bị khoá vì đang kế thừa) và không sửa được dòng của mình. Giờ gửi được dòng `teachers` của chính mình và mọi mức mặc định lớp. Xoá `apps/api/src/class/class-teacher-pay-policy.ts`; `ClassService.updateClassTeacherPay(id, dto, auditActor?)` bỏ tham số `lockedTeacherId`; controller vẫn kiểm quyền theo lớp (`resolveClassTeacherManagerScope`).
+- Giữ nguyên: không tự thêm / cho nghỉ chính mình (`403`); Luật 1 (#265) ở các đường khác (`PATCH /class/:id/teacher-compensation`, thưởng, trợ cấp, buổi…).
+- Web: `ManagedClassTeachersPopup` mở 3 ô mức lớp + ô lương dòng «(bạn)»; `EditClassTeachersPopup` (`variant="trainingHead"`) mở ô lương dòng của mình (vẫn ẩn nút bỏ); `EditClassBasicInfoPopup` bỏ khoá 3 ô tiền. Xoá `lib/class-teacher-own-pay.ts` (+ test).
+
+### Fix: sửa buổi cũ làm mất điểm danh HS đã rời lớp (10/12)
+
+- **Lỗi:** form sửa buổi chỉ dựng điểm danh từ HS **đang học** của lớp. HS đã rời lớp sau buổi (vd ADVANCED 14 buổi 01/12: Nhật, Quân) biến mất khỏi form → payload thiếu → backend xoá dòng điểm danh, hoàn học phí và giảm trợ cấp gia sư. Đường staff-ops / Trưởng ban Đào tạo / admin còn trả `400` «attendance chỉ được phép chứa học sinh thuộc lớp học hiện tại.» nếu gửi HS đã rời lớp.
+- **Web:** `SessionHistoryTable` gộp thêm điểm danh sẵn có của HS đã rời lớp (`appendLeftClassAttendance`, `apps/web/lib/session-attendance-roster.ts`), thẻ HS có badge **Đã rời lớp**.
+- **API:** sửa buổi (cùng lớp) chấp nhận HS đã có điểm danh trên buổi dù `student_classes` không còn `active` (`SessionRosterService.assertAttendanceStudentsBelongToClass` option `allowInactiveStudentIds`; check tương ứng trong `updateSession`). HS đó không có học phí mặc định → giữ `attendance.tuition_fee` đã ghi khi payload bỏ `tuitionFee`. HS chưa từng có trên buổi vẫn bị chặn như cũ.
+- **Test:** jest `session-roster.service`, `session-update.service`; vitest `session-attendance-roster`.
+
+### UNIOJ: ghép hàng loạt học sinh đang học với tài khoản OJ cùng tên (10/12)
+
+- **Lý do:** luật vận hành username OJ = account handle LMS; nhiều em đang học đã có tài khoản OJ đúng tên nhưng chưa gắn `external_id`, ghép tay từng hồ sơ quá lâu.
+- **API:** `POST /student/unioj-link/backfill` (chỉ admin, chỉ IT) body `{ dryRun, studentIds? }`. Chạy thử: lọc học sinh `active`, chưa có `uniojUsername`, có tài khoản LMS → `link` / `skip` (`INVALID_HANDLE`, `HANDLE_LINKED_IN_LMS`, `NO_OJ_ACCOUNT` qua UNIOJ `check-username`), kèm ảnh chụp quyền sẽ gửi. Chạy thật (≤ 30 id/lượt): gọi tuần tự `linkUniojAccount` (audit + `sync_access`), gom lỗi từng em. Không tạo tài khoản OJ, không đụng học sinh nghỉ học (tránh `leave_all` xoá lớp BASIC/ADVANCED có sẵn).
+- **Backend:** `UniojStudentSyncService.usernameExists`, `previewAccessSnapshots` (tách `loadAccessSnapshots` dùng chung với `enqueueAccessSync`).
+- **Docs:** `docs/api/unioj-student-sync-request-dot2.md` 8.7b + kết quả staging.
+- **Test:** jest `student.service` (4 ca `backfillUniojLinks`), `unioj-student-sync.service` (`usernameExists`). Staging: chạy thử 175 em (125 ghép được), chạy thật 9 id → 6 ghép, lớp OJ có sẵn giữ nguyên.
+
+### UNIOJ: đổi tài khoản OJ đã ghép với hồ sơ học sinh (10/12)
+
+- **Lý do:** bật đồng bộ trên prod IT, LMS tạo tài khoản OJ trùng cho học sinh đã có tài khoản riêng; UNIOJ không có endpoint gỡ / gắn lại `external_id`.
+- **Prisma / migration `20261210150000_student_unioj_external_id`:** cột `student_info.unioj_external_id` (nullable, unique). `null` = dùng mã hồ sơ như cũ. Mọi lệnh outbox (`enqueueAccessSync`, xoá hồ sơ, ghép) gửi theo `unioj_external_id ?? id`; mã hồ sơ mới tránh trùng cột này.
+- **API:** `PUT /student/:id/unioj-link` body `{ username }` (cùng quyền với ghép; chỉ IT). Gắn tài khoản mới vào mã hồ sơ (nếu đổi về tài khoản ban đầu) hoặc mã tất định `UNIST-<sha256(mã hồ sơ:username)[:10]>`, rồi lưu username + mã, ghi `sync_access` gỡ role + lớp OJ do LMS thêm cho mã cũ (không `leave_all`) và đồng bộ mã mới (chỉ khi công tắc bật), ghi lịch sử. Trả `{ studentId, uniojUsername, previousUniojUsername, created, accessSyncQueued }`.
+- **Web:** nút **Đổi tài khoản UNIOJ** cạnh badge «UNIOJ: …» (`LinkUniojAccountPopup` thêm chế độ đổi qua prop `currentUsername`, xác nhận destructive). Sửa câu nhắc cũ «chính thức chưa có lớp thì bị gỡ role» (sai từ #316).
+- **Test:** jest `student.service` (6 ca `changeUniojAccount`), `unioj-student-sync.service` (`relinkAccount`, `enqueueAccessRevokeForUnlinked`, lệnh theo `uniojExternalId`, `deriveUniojRelinkExternalId`), allowlist `admin-deny-by-default`.
+
+### UNIOJ / CSKH: bỏ «Chốt lớp học thử», chính thức chưa lớp vẫn có role (10/12)
+
+- **Quy trình (chốt với vận hành):** học thử không xếp lớp trên LMS (xếp lớp là tính học phí). CSKH chỉ đổi Giai đoạn học sang *Học thử* trong «Chỉnh sửa hồ sơ» → có role UNIOJ. Lên chính thức: xếp lớp + đổi giai đoạn, thứ tự nào cũng được.
+- **Bỏ:** nút «Chốt / Đổi lớp học thử» (`PlaceTrialClassPopup`), `GET /student/trial-class-options`, `PATCH /student/:id/trial-class`, DTO + test liên quan. `replaceStudentClasses` bỏ tuỳ chọn đổi giai đoạn.
+- **Đổi luật quyền UNIOJ (`computeUniojAccess`):** học sinh chính thức **chưa có lớp nào** → có role (trước: không role). Có lớp mà toàn lớp PRE / khoá tắt liên kết OJ → như cũ.
+- **Test:** thêm `linkUniojAccount` vào allowlist `admin-deny-by-default.spec.ts` (sót ở #315, chỉ lệch test). Toàn bộ jest API pass.
+
+### Web: card Lịch thi học sinh (10/12)
+
+- Nút **Điều chỉnh lịch thi / Thêm lịch thi** nằm cùng hàng với tiêu đề card (prop mới `action` của `StudentInfoCard`, dùng được cho mọi card thông tin học sinh).
+
+### JP: Câu lớn / Ý trong tiết (10/12)
+
+- **Prisma / migration `20261210090000_compound_questions`:** bảng `compound_questions` (câu lớn thuộc tiết: `prompt`, `order`, `points`); cột `compound_id` ở `question_links` và `lesson_quizzes` (cascade); `attempt_answers.compound_id` + `compound_prompt` (snapshot). Chỉ thêm bảng/cột nullable — tiết và lượt cũ không đổi. ADR `docs/adr/2026-12-10-compound-questions.md`.
+- **Hồ sơ:** cờ `compoundQuestions` (JP `true`), lộ ở `GET /public/app-config`.
+- **API:** `GET/POST/PATCH/DELETE /lessons/:lessonId/compound-questions`, `PUT /lessons/:lessonId/layout` (ghi bố cục cả tiết, kiểm toàn vẹn); thêm `compoundId?` khi thêm câu vào tiết thực hành / ôn nhẹ. Ôn nhẹ trả `label` + `compound`. Bài làm: đánh số 3.1, 3.2, Đảo câu xáo câu lớn như khối và xáo cả ý; điểm câu lớn theo trọng số trong tiết, chia cho ý theo trọng số tương đối. Thống kê thêm `label`, `compoundId` từng câu và `compounds[]` (điểm đạt câu lớn).
+- **Web soạn:** tiết thực hành có nút **Thêm câu lớn**, thẻ câu lớn (sửa yêu cầu/trọng số, lên/xuống, gỡ cùng ý, thêm ý từ ngân hàng), đưa câu lẻ vào/ra câu lớn. Ôn nhẹ của tiết lý thuyết có panel bố cục câu lớn (`QuizCompoundPanel`, không trọng số).
+- **Web học sinh / phía dạy:** trang làm bài và xem bài làm gộp mỗi câu lớn thành một khối chung bọc yêu cầu + mọi ý (`CompoundBlock`, ý bên trong là thẻ gọn `nested`; ghép đoạn bằng `compoundSegments`), nhãn "Câu 3.1", lưới câu theo nhãn; ôn nhẹ học sinh cũng vậy. Trang kết quả thêm khối **Điểm đạt theo câu lớn**.
+- **Web soạn — dialog Thêm câu vào tiết thực hành:** mỗi câu mặc định thu gọn (~2 dòng, mờ dần), bấm vào đề hoặc **Xem chi tiết** để mở đủ đề + phương án (tô đáp án đúng) / đáp án ô trống (`CollapsibleQuestionPreview`). Dialog rộng hơn (`4xl`); ô **Chuyên đề** thành combobox gõ để lọc (`UpgradedSelect searchable`, lọc không dấu). Danh sách câu của tiết thực hành mặc định chế độ **Gọn** (trước là Đầy đủ).
+- **Test:** jest `compound-layout`, `compound-question.service` (setLayout); vitest `practice-units` (bố cục câu lớn), `exam-layout` (đánh số câu lớn).
+
+### UNIOJ: ghép tài khoản OJ có sẵn vào hồ sơ học sinh (10/12)
+
+- **API:** `POST /student/:id/unioj-link` body `{ username }` (Admin, Trưởng phòng Sale & CSKH, CSKH của học sinh; chỉ instance IT). Gọi UNIOJ `POST /api/partner-students/<id>/link/` (8.7 hướng A), lưu `unioj_username`, ghi lệnh `sync_access` khi công tắc đồng bộ bật, action history «Ghép tài khoản UNIOJ có sẵn». Chặn sớm trên LMS: hồ sơ đã có tài khoản / username đã gắn học sinh khác → `409`. Lỗi UNIOJ map sang `400` / `409` / `503`. Ghép được cả khi `UNIOJ_STUDENT_SYNC_ENABLED` tắt (lệnh link không đổi quyền).
+- **Web:** nút **Ghép tài khoản UNIOJ** trên hồ sơ học sinh chưa có tài khoản UNIOJ (`LinkUniojAccountPopup`, xác nhận trước khi gửi).
+- **Test:** jest `student.service` (7 ca `linkUniojAccount`), `unioj-student-sync.service` (map lỗi link); staging `dev.uniedu.vn` 4/4 ca.
+
+### Tạo buổi lệch lịch → hỏi «có phải buổi bù» và tạo buổi bù ngay (09/12)
+
+- **API mới:** `GET /staff-ops/classes/:classId/sessions/schedule-match` (buổi dự định có khớp lịch cố định / lịch bù không) và `POST /staff-ops/classes/:id/makeup-sessions` (một request: giải trình nếu chưa có + buổi bù đúng ngày/giờ **chỉ lưu DB, không gọi Google Calendar** + buổi học link `linkedSessionId`, lỗi bước sau thì hoàn tác).
+- **Web `/staff/classes/[id]`:** popup **Thêm buổi học** kiểm tra lịch trước khi tạo; lệch lịch → `SessionMakeupPromptDialog` chọn buổi gốc chưa dạy (chưa xếp bù), nhập lý do giải trình, tạo luôn — không cần thao tác ở card **Cảnh báo chưa dạy** trước.
+- **Hoàn tác khi lỗi:** `rollbackMakeupArtifacts` xoá buổi bù vừa tạo rồi mới xoá giải trình vừa tạo trong request; xoá buổi bù lỗi thì giữ giải trình (buổi bù có baseline bắt buộc có giải trình). Giải trình có từ trước không bao giờ bị xoá.
+- **Buổi bù đi theo buổi học đã link (`session-update.service.ts` → `syncLinkedMakeupEventSchedule`):** sửa ngày/giờ buổi học có `makeupScheduleEvent.linkedSessionId` → cập nhật ngày/giờ buổi bù trong cùng transaction (mọi đường sửa: admin, staff-ops, Trưởng ban). Không đồng bộ lại Google Calendar/Meet (bấm **Đồng bộ Google** trên thẻ buổi bù nếu cần đẩy giờ mới). Giờ bị xoá (`null`) thì giữ giờ buổi bù. Giữ nguyên chặn sửa trực tiếp buổi bù đã link.
+- **`CalendarService.createMakeupScheduleEvent(dto, actor, { syncCalendar })`:** option mới, `false` = chỉ ghi DB. Các đường tạo buổi bù cũ (card **Cảnh báo chưa dạy**, admin) giữ mặc định đồng bộ Google.
+- **Fix API chạy ngoài UTC (`src/main.ts`):** ép `process.env.TZ = 'UTC'` khi chưa đặt `TZ`. Giờ `@db.Time` parse theo local nhưng `assertSessionMatchesDeclaredSchedule` đọc buổi bù bằng `toISOString()` → máy dev +07 lưu buổi bù 19:00 thành 12:00, tạo buổi học báo «lệch quá 3 tiếng». Prod (`node:24-alpine`, UTC) không đổi hành vi. Dữ liệu tạo bằng API local trước bản fix sẽ hiển thị lệch −7 giờ.
+- **Refactor:** `toStaffSessionCreateInput` (`src/session/staff-ops-session.mapper.ts`) dùng chung cho 2 controller; `AlertStatusBadge` export để tái dùng.
+
+### Ngân hàng câu hỏi: tab Bộ câu hỏi / Câu hỏi lẻ + infinite scroll (09/12)
+
+- **Web `QuestionBankTab`:** instance bật `sharedMaterials` chia danh sách thành 2 tab shadcn **Bộ câu hỏi (n)** / **Câu hỏi lẻ** (mặc định tab Bộ), thay cho việc xếp bộ trên câu lẻ ở trang 1.
+- **Infinite scroll:** câu lẻ chuyển từ phân trang Trước/Sau sang `useInfiniteQuery` (20/lượt, `take+1`); tab Bộ hiện dần 12 thẻ/lượt khi cuộn (dữ liệu bộ đã tải hết). Đổi bộ lọc → về lượt đầu.
+- **Component mới `components/ui/InfiniteScrollSentinel.tsx`:** sentinel `IntersectionObserver` dùng lại được (`hasMore`, `loading`, `itemCount`, `onReachEnd`).
+
+### UNIOJ: Combo PRE — một lớp liên kết nhiều lớp OJ (09/12)
+
+- **Prisma / migration `20261209090000_class_unioj_organization_urls`:** thêm `classes.unioj_organization_urls` (`TEXT[]`, mặc định `{}`), chép link cũ `unioj_organization_url` sang. Cột cũ deprecated, giữ một bản phát hành (expand/contract) để container cũ chạy được lúc deploy, xoá ở bản sau.
+- **API `PATCH /class/:id/unioj-link`:** body mới `{ mode, organization_urls: string[] }`; vẫn nhận `organization_url` (một link) khi không gửi `organization_urls`. Chế độ `organization` cần ≥ 1 link, tối đa 10; trim, bỏ trống, gộp trùng id lớp OJ; link sai → `400`. Response `{ id, uniojLinkMode, uniojOrganizationUrls }`.
+- **Đồng bộ UNIOJ:** `computeUniojAccess` gom id của **mọi** link trong lớp → học sinh Combo PRE vào cả PRE-HSG và PRE-VOI. Helper `normalizeUniojOrganizationUrls`, hằng `UNIOJ_MAX_ORGANIZATIONS_PER_CLASS = 10`.
+- **Web `ClassUniojLinkCard`:** danh sách ô link + nút **Thêm lớp OJ** / ✕ xoá dòng, báo lỗi từng dòng (sai dạng, trùng lớp OJ); card hiện mọi link. Logic kiểm ở `apps/web/lib/unioj-organization-url.ts` (+ vitest).
+- **Test:** jest `updateClassUniojLink` (nhiều link, dạng cũ, role xoá link, 400 trống/sai/quá 10, không đổi → không ghi lịch sử), `computeUniojAccess` Combo PRE, `normalizeUniojOrganizationUrls`; chạy thử service trên DB local rồi trả lớp về như cũ.
+
+### Web: font tiếng Nhật UD Digi Kyokasho (教科書体) (09/12)
+
+#### Changed
+- **Chữ Nhật trên web dùng UD Digi Kyokasho N** (yêu cầu bộ phận JP): `next/font/local` trong `app/layout.tsx`, file `app/fonts/UDDigiKyokashoN-{R,B}.jp.woff2` (R = 400, B = 700; 600 dùng B). File subset chỉ glyph Nhật (~1,9 MB / ~2,2 MB) và `unicode-range` cùng dải → chữ Việt/Latin không đổi, trang không có chữ Nhật không tải font; `preload: false`, `adjustFontFallback: false`.
+- `--font-sans` (`globals.css`, `@theme inline`) = `var(--font-jp), ui-sans-serif, system-ui, …`; class biến `next/font` chuyển từ `<body>` lên `<html>` (preflight Tailwind đặt font ở `html`).
+- **License:** font Morisawa đi kèm Windows (fsType 4 — preview & print); self-host là quyết định của team. Ghi tại `docs/UI-Schema.md` › Font chữ.
+
+#### Verified
+- `next build` pass. Chrome DevTools trên bản build: body `font-family` = `udKyokasho, ui-sans-serif, …`; trang không chữ Nhật 0 request font; trang có chữ Nhật tải R + B, `document.fonts` `loaded`; chữ Việt cạnh chữ Nhật giữ font hệ thống.
+
+### Quản lý lớp: bắt buộc % trợ cấp khi giao + Trưởng ban Đào tạo sửa % (09/12)
+
+#### Fixed
+- **Không còn gán Quản lý lớp với % trống.** Trước đây `POST /class` và `PATCH /class/:id/training-manager` chỉ kiểm % trong 0–100, cho phép quản lý có mặt mà % `null` → buổi học tạo trong lúc đó có snapshot QLL rỗng (`computeTrainingManagerSessionSnapshot` trả null khi % ≤ 0), quản lý không nhận trợ cấp; đặt % sau không tính lại buổi cũ. Ca thật: VIP24 (JP, lớp tạo trước khi form tạo lớp có ô %), BASIC 25 (IT, giao 08/08 với % trống, 3% đặt ~20/09). Giờ `assertTrainingManagerRateRequired` (`training-manager/class-manager-allowance-policy.ts`) trả `400` «Phải nhập % trợ cấp quản lý lớp (lớn hơn 0) khi giao Quản lý lớp.» khi giá trị **cuối** có quản lý mà % trống/≤ 0 (gồm giao vào lớp đang % trống, xoá % khi còn quản lý).
+- Backfill production 09/12: **JP** buổi `8e38a889-10c1-4ce5-9343-29fb92ec98cb` (VIP24, 05/12, học phí 275.000đ) ghi snapshot QLL `UNISTAFF-65e99302d8`, 5%, 13.750đ, `pending` (UPDATE có điều kiện `training_manager_staff_id IS NULL`). **IT** BASIC 25 (12 buổi, 189.001đ) quyết định **không** backfill.
+
+#### Changed
+- **Trưởng ban Đào tạo sửa % trợ cấp quản lý lớp** (nới từ #276 chỉ-Admin): `canEditClassManagerAllowanceRate` = Admin ∪ `training_head`; áp cho `PATCH /class/:id/training-manager`, `PATCH /training-manager/staff/:staffId/sessions/:sessionId/rate` và `training_manager_rate_percent` khi `POST /class` (thêm vào `TRAINING_HEAD_CREATE_FIELDS`). Không sửa % của chính mình (`assertNotEditingOwnCompensation`) — Trưởng ban tự giao mình vào lớp chưa có % phải nhờ Admin.
+- Web: helper `resolveTrainingManagerRateForSave` (`lib/training-manager-rate.ts`) dùng chung cho `AddClassPopup`, `EditClassTeachersPopup` (cả `variant="trainingHead"`, giờ gửi % khi quản lý hoặc % đổi), `ClassTrainingManagerAssignDialog` (thêm ô %, prop `actorStaffId` / `isAdmin`); `TrainingManagerClassesTabPanel` mở sửa % lớp / buổi cho Trưởng ban (trừ trang trợ cấp của chính mình). Thiếu % → toast Sonner.
+- Swagger `class.controller.ts`, `training-manager.controller.ts`, `CreateClassDto` cập nhật mô tả.
+
+#### Verified
+- API: `jest src/training-manager src/class src/auth src/staff` — 36 suites, 1290 tests pass (thêm test 400 khi % trống/0/xoá %, Trưởng ban sửa % QLL khác được, sửa % của mình 403 ở lớp + buổi + tạo lớp). `tsc --noEmit` sạch.
+- Web: `tsc --noEmit` sạch; `vitest lib/training-manager-rate.test.ts lib/class-write-access.test.ts` 20 pass. ESLint các file đã sửa: chỉ còn lỗi có sẵn `react-hooks/set-state-in-effect` ở `TrainingManagerClassesTabPanel.tsx:556`.
+- Docs: `api/class-info-tuition.md`, `pages/staff.md`.
+
+### UNIOJ: chạy lại E2E toàn luồng với staging `dev.uniedu.vn` (09/12)
+
+#### Verified
+- 14/14 bước đạt (test → học thử → CSKH chốt/đổi lớp học thử → chính thức → đổi link lớp → tắt/bật liên kết khoá → `class_ids: []` → nghỉ học → học lại → xoá); chi tiết ở `docs/api/unioj-student-sync-request-dot2.md` §8.0. Không đổi code.
+
+### CSKH: tab Lớp học + Lịch dạy bù + ẩn tỷ lệ trợ cấp Quản lý lớp (08/12)
+
+#### Added
+- Sidebar staff: CSKH (`customer_care`) có mục **Lớp học** (`/staff/classes`), chỉ liệt kê lớp có học sinh mình chăm sóc (`GET /staff-ops/classes` lọc qua `customer_care_service`, OR với phạm vi gia sư / Quản lý lớp nếu kiêm).
+- `/staff/classes/[id]` (Customer Care View): card **Lịch dạy bù** mở chi tiết buổi bù ở chế độ chỉ xem.
+
+#### Changed
+- `TutorCard` thêm prop `showTrainingManagerRate` (mặc định `true`); CSKH không còn thấy «Tỷ lệ trợ cấp 0.00%» của Quản lý lớp.
+- Backend redact `trainingManagerRatePercent` cho CSKH ở cả chi tiết lớp và danh sách lớp (`redactClassListItemForCustomerCareView`), cùng học phí + trợ cấp gia sư trên lớp CSKH không dạy.
+
+### CSKH chốt / đổi lớp học thử + học thử lớp PRE không role UNIOJ (08/12)
+
+#### Added
+- **API** `GET /student/trial-class-options`: lớp đang chạy (`id`, `name`, `courseId`, `courseName`, không học phí) cho popup chọn lớp; quyền Admin, Trưởng phòng Sale & CSKH, CSKH.
+- **API** `PATCH /student/:id/trial-class` `{ class_id }`: trong một transaction, xếp học sinh test / học thử đang học vào đúng một lớp đang chạy (gỡ lớp đang chạy khác, giữ lớp đã kết thúc), `learning_stage = trial`, ghi `sync_access` UNIOJ, nhật ký «Chốt lớp học thử» / «Đổi lớp học thử». Không chỉnh học phí (lớp mới dùng học phí mặc định). Học sinh chính thức / nghỉ học / lớp đã kết thúc → `400`; CSKH không chăm sóc học sinh → `404`.
+- **Web** `PlaceTrialClassPopup` + nút **Chốt lớp học thử** / **Đổi lớp học thử** trên hồ sơ học sinh IT (admin + staff), chọn Khoá học → Lớp bằng `UpgradedSelect`, `ConfirmDialog` nêu lớp bị gỡ, toast Sonner.
+
+#### Changed
+- **UNIOJ** lớp Test đầu vào mặc định `https://oj.uniedu.vn/organization/25-testdauvao` (fix trong code, `resolveUniojTestOrganizationId`): `UNIOJ_TEST_ORGANIZATION_URL` thành tuỳ chọn trên production, vẫn ghi đè được. Mặc định áp cho mọi base URL production, kể cả IP nội bộ (prod IT trỏ `http://192.168.160.51`, sửa 09/12); riêng staging `dev.uniedu.vn` để trống → không gửi lớp Test (không gửi nhầm id production).
+- **UNIOJ** `computeUniojAccess`: học thử mà mọi lớp liên kết OJ đang học đều là lớp **Thêm vào lớp OJ** (PRE) → không role unistudent, chỉ vào lớp OJ (giống lúc lên chính thức). Học thử chưa xếp lớp hoặc có lớp basic/adv/1-1 vẫn có role.
+
+#### Fixed
+- `PATCH /student/:id/classes` gỡ hết lớp (`class_ids: []`) trước đây return sớm, không ghi `sync_access` → học sinh vẫn giữ quyền OJ. Nay luôn đồng bộ.
+
+### Bỏ hết `window.confirm` còn sót trên web (08/12)
+
+#### Fixed
+
+- Hỏi xác nhận bằng `ConfirmDialog` (hook `useConfirmDialog`) thay hộp thoại native của trình duyệt ở: sửa hồ sơ học sinh khi chuyển **Nghỉ học** (`EditStudentPopup`), buộc đăng xuất thiết bị (`StudentDevicePopup`, đóng TODO #11), nút **Nghỉ học** trên roster chi tiết lớp (`/admin/classes/[id]`, bản mobile + desktop), đổi chế độ tính tiền của lớp (`ClassPricingModeField`), xoá bài ở tab Bài tập / Công việc giáo án, xoá thưởng nhân sự (`StaffBonusCard`), xoá ảnh feedback (`StudentGalleryEditor`). Các xác nhận xoá/nghỉ dùng biến thể destructive. `requestClassPricingModeChange` (`lib/class-pricing-mode.ts`) chuyển sang async, nhận `confirm` trả `Promise<boolean>`. Không đổi API.
+
+### Quy trình học sinh IT → UNIOJ: giai đoạn học + liên kết OJ của lớp (07/12)
+
+#### Added
+
+- Prisma: enum `StudentLearningStage` (`test`/`trial`/`official`), `ClassUniojLinkMode` (`role`/`organization`); `courses.unioj_linked` (mặc định `true`); `student_info.learning_stage` (mặc định `official`), `classes.unioj_link_mode` + `unioj_organization_url`, outbox `unioj_student_sync_events.payload` + action `sync_access`. Migration `20261207090000_unioj_learning_stage_and_class_link`.
+- API `PATCH /class/:id/unioj-link` (Admin, Trưởng ban Đào tạo, Trưởng phòng Sale & CSKH). `POST /users/student` nhận `learningStage`, `PATCH /student/:id` nhận `learning_stage`.
+- Outbox lệnh `sync_access` (ảnh chụp `{role_active, organization_ids, leave_all_organizations}`, lệnh mới thay lệnh pending cũ) ghi khi tạo học sinh, đổi giai đoạn/trạng thái, xoá hồ sơ, xếp/bỏ lớp, tạo/kết thúc lớp, đổi liên kết OJ. Luật: `computeUniojAccess`. Env mới `UNIOJ_TEST_ORGANIZATION_URL`.
+- Web (chỉ IT): select **Giai đoạn học** ở popup tạo học sinh + sửa hồ sơ, badge giai đoạn trên chi tiết học sinh, card **Liên kết OJ** trên chi tiết lớp.
+- **Liên kết OJ ở cấp khoá (THPTQG)**: `POST`/`PATCH /courses` nhận `unioj_linked` (chỉ Admin đổi, role khác `403`); tắt thì mọi lớp của khoá không cấp quyền OJ (bỏ qua Liên kết OJ của lớp), đổi giá trị ghi `sync_access` cho học sinh đang học các lớp của khoá. Đổi khoá của lớp (`PATCH /class`, `PATCH /class/:id/basic-info`) cũng ghi `sync_access`. Web: Switch **Liên kết OJ** trong `CourseFormPopup`, badge **Không liên kết OJ** (`CourseUniojUnlinkedBadge`), card lớp hiện ghi chú khi khoá tắt. Test: `course.service.spec.ts`, `unioj-student-sync.service.spec.ts`, `course-workspace-access.test.ts`.
+- Spec cho đội UNIOJ: `docs/api/unioj-student-sync-request.md` §8 (`role_active` khi tạo, endpoint `PUT .../access/`).
+- Tài liệu gửi đội UNIOJ dạng sơ đồ: `docs/api/unioj-sync-workflow.html` (state giai đoạn học → quyền OJ, sequence outbox → cron → `PUT .../access/`, flowchart luật học sinh chính thức, bảng yêu cầu bổ sung + 6 câu hỏi, các bước LMS bật đồng bộ).
+- Tài liệu bổ sung gửi đội UNIOJ (tự đủ nghĩa, nối tiếp bản 21/11 họ đang giữ): `docs/api/unioj-student-sync-request-dot2.md` — mục 8.0–8.10: tóm tắt việc cần làm, quy trình, `role_active`, `PUT .../access/` (hành vi, lỗi, transaction), partner thêm/rời organization, bảng sửa đổi mục 1/2/4.2/4.3–4.4/4.5/6, cách LMS gửi lệnh, học sinh chưa có tài khoản gắn `external_id` (đề xuất ghép / tạo không mật khẩu), 10 kịch bản nghiệm thu, 6 câu hỏi, kế hoạch bật.
+- UNIOJ phản hồi 08/12 (docs API v1.3): đã có `role_active`, `PUT …/access/`, `POST …/link/` trên production và staging `https://dev.uniedu.vn`. Ghi nhận vào `unioj-student-sync-request-dot2.md` (8.0, 8.10); `apps/api/.env.example` thêm ghi chú staging. Nghiệm thu API trực tiếp trên staging: 10/10 kịch bản §8.8 đạt (ghi ở §8.0). Chạy thử toàn luồng LMS → staging qua giao diện admin + cron outbox: 7/7 bước đạt (tạo tài khoản, test → học thử → chính thức, lớp PRE đổi link, khoá tắt liên kết, nghỉ học), 10 lệnh đều gửi thành công lần đầu.
+
+#### Changed
+
+- Tạo tài khoản UNIOJ gửi `role_active: false`; quyền thật đến qua `sync_access`. Công tắc `UNIOJ_STUDENT_SYNC_ENABLED` vẫn tắt — chỉ bật khi UNIOJ có endpoint mới.
+
+### CSKH xem + sửa Lịch thi / Thành tích / Feedback của học sinh (07/12)
+
+#### Changed
+
+- API `student/:studentId/achievements` và `student/:studentId/gallery`: mọi mutation (tạo/sửa/xoá/reorder/tải-gỡ ảnh) mở thêm cho `customer_care` (`@AllowStaffRolesOnAdminRoutes(SALE_CS_HEAD_ROLE, StaffRole.customer_care)`), service chặn CSKH ở học sinh mình đang chăm sóc (`assertCanManageStudentAccount`, ngoài phạm vi `404`). Kế toán thu vẫn chỉ xem.
+- Web trang chi tiết học sinh (`/admin|/staff/students/:id`): card **Lịch thi** có nút **Thêm/Điều chỉnh lịch thi**; card **Thành tích**, **Feedback** và 2 khối tương ứng trong popup **Chỉnh sửa hồ sơ** bật chỉnh sửa theo capability mới `canEditStudentExamsAchievementsAndGallery` (Admin, Trưởng phòng Sale & CSKH, CSKH). Test: `admin-deny-by-default.spec.ts`, `rbac-mutation-metadata.spec.ts`, `lib/admin-shell-access.test.ts`.
+
+### LMS: phương án trắc nghiệm dạng «2.», «3)» hiện trống (06/12)
+
+#### Fixed
+
+- Phương án chữ thuần (không phải HTML TipTap) đi nhánh Markdown của `MathContent`; nội dung một dòng như `2.` / `3)` / `- 5` bị hiểu thành danh sách → `<ol start="2"><li></li></ol>`, số nằm ở marker nên học sinh thấy A/B/C/D trống (vd câu «có bao nhiêu phần mềm có ứng dụng AI?» trên LMS IT). Thêm `lib/markdown-lone-line.ts` (`escapeLoneLineListMarker`): nội dung **một dòng** thì escape marker danh sách đầu dòng; markdown nhiều dòng giữ nguyên. Áp mọi chỗ dùng `MathContent` (làm bài, xem lại, ngân hàng câu hỏi). Test: `lib/markdown-lone-line.test.ts`.
+
+### Tạo lớp kèm % trợ cấp quản lý lớp; sửa lỗi chuyển học sinh nghỉ học (05/12)
+
+#### Added
+
+- **`POST /class` nhận `training_manager_rate_percent`** (0–100, 2 chữ số thập phân), **chỉ Admin** (#276): không nằm trong tập trường của role trưởng nên `assertCreateClassAllowed` trả `403` «… % trợ cấp quản lý lớp». `ClassService.createClass` chuẩn hoá bằng `normalizeTrainingManagerRatePercent` rồi ghi `classes.training_manager_rate_percent`. Web `AddClassPopup`: Admin có ô **% trợ cấp quản lý lớp** cạnh **Quản lý lớp** (khoá khi chưa chọn quản lý, nhận dấu phẩy, sai → toast). Test: `class.service.spec.ts`, `class-write-field-policy.spec.ts`. Docs: `api/class-info-tuition.md`, `pages/admin.md`, `Database Schema.md`.
+
+#### Fixed
+
+- **Chuyển học sinh sang «Nghỉ học» báo «Không được tự chỉnh lương, trợ cấp hoặc thanh toán của chính mình.»** khi người sửa là CSKH của chính học sinh đó (vd Trưởng phòng kiêm CSKH). Nguyên nhân: `EditStudentPopup` luôn gửi lại `customer_care_staff_id` + `customer_care_profit_percent` dù chỉ đổi trạng thái, và guard `assertCanMutateStudentProfile` coi mọi lần gửi là «sửa % của mình». Nay guard so với bản ghi `customer_care_service` hiện tại và chỉ chặn khi CSKH hoặc % **thật sự đổi** (so % theo số nguyên phần trăm×100). Test: `student.service.spec.ts`.
+
+### Khảo sát & cảnh báo chưa dạy: bỏ cảnh báo giả do gia sư rời lớp / dạy thay (04/12)
+
+#### Fixed
+
+- Gỡ gia sư khỏi lớp chỉ đặt `class_teachers.status = 'inactive'` (không xoá dòng), nhưng các truy vấn khảo sát chỉ lọc theo `teacherId`. Hệ quả: gia sư đã rời lớp (vd lớp BASIC 24) vẫn thấy popup «⛔ Có báo cáo bắt buộc phải nộp». Nay dùng chung `ACTIVE_STANDING_TEACHER` (`apps/api/src/class/standing-teacher-filter.ts`: phân công `null`/`active` + nhân sự active) tại: `SurveyService.getTeacherWarnings` (`GET /survey-warnings/my-warnings`), `getAccountantWarnings`, `getRelevantTeacherUserIds` (thông báo bài mới), `findTeacherSurveyDeadlineBlocks` (cảnh báo kế toán khi trả trợ cấp), `StaffService.getOverdueSurveyWarningsForPayment`. Chặn tạo buổi theo lớp (`findSurveysBlockingSessionCreation`) không đổi. Test: `survey-deadline-block.spec.ts`.
+- **Cảnh báo chưa dạy:** slot lịch cố định đã có session đúng ngày/±60 phút thì tính là đã dạy **bất kể ai dạy**, kể cả gia sư ngoài lớp dạy thay/dạy chung (trước đây chỉ tính gia sư active trong `class_teachers`, và khi lọc theo `teacherId` chỉ nạp session của chính gia sư đó → báo «Chưa giải trình» giả, vd ADVANCED 11 ngày 17/11). `buildMissedTeachingAlerts` trong `session-schedule-rules.service.ts`; test: `session-schedule-rules.service.spec.ts`.
+
+### Tạo học sinh: email phụ huynh, CSKH phụ trách, % hoa hồng (02/12)
+
+#### Added
+
+- **API:** `POST /users/student` nhận thêm `parent_email`, `customer_care_staff_id`, `customer_care_profit_percent` (phân số 0–0.99). Admin/Trưởng phòng Sale & CSKH gán Người chăm sóc ngay khi tạo (bỏ trống % = % mặc định của CSKH được chọn); CSKH thuần vẫn luôn tự là Người chăm sóc, gửi người khác hoặc % → `403`. Chọn nhân sự không có role CSKH / % mà không chọn CSKH → `400`; Trưởng phòng tự gán mình kèm % → `403`. Kiểm tra chạy trước khi tạo tài khoản (không để lại user pending). Test: `user.service.spec.ts`.
+- **Web:** popup «Tạo học sinh mới» (`CreateCustomerCareStudentPopup`) thêm ô **Email phụ huynh** (cả CSKH lẫn Trưởng phòng); variant `saleCsHead` thêm khối **Chăm sóc khách hàng**: component mới `CustomerCareStaffPicker` (tìm theo tên, danh sách inline không bị dialog cắt, điền sẵn % mặc định) + ô **Tỷ lệ lợi nhuận (%)** 0–99. Trước đây phải tạo xong rồi mở hồ sơ sửa lại. Test: `customer-care-student-form.test.ts`.
+
+### Giải thích riêng từng ô cho câu điền ô trống (02/12)
+
+#### Added
+
+- **DB:** cột `questions.blank_explanations`, `attempt_answers.blank_explanations` (`JSONB?`, `string[]`). Migration `20261202090000_fill_blank_explanations`.
+- **API:** `blankExplanations` trên `POST/PATCH /questions`, `/questions/bulk` (chỉ `fill_blank`, đủ số ô, rich text HTML ≤ 5000 ký tự/ô). Snapshot vào Bài làm lúc start; sửa giải thích ghi lại snapshot cùng số ô mà không chấm lại. Trả trong `AttemptQuestionDto` (sau khi công bố kết quả), ôn nhẹ, câu của tiết thực hành.
+- **Web:** form soạn câu điền ô trống có ô «Giải thích ô 【n】» trong thẻ từng ô (cả tự gõ lẫn trắc nghiệm, dời theo khi chèn ô giữa đề); ô giải thích của câu đổi nhãn «Giải thích chung». Học sinh xem lại bài / ôn nhẹ thấy giải thích dưới từng ô; xem trước và danh sách câu của tiết cũng hiện.
+- Docs: `docs/Database Schema.md`, `docs/api/courses.md`, `docs/Hướng dẫn LMS JP.md`.
+
+#### Fixed
+
+- Giải thích từng ô hiện thẻ HTML thô (`<p>…</p>`): ô soạn đổi sang trình soạn rich text như «Giải thích chung», học sinh / xem trước / danh sách câu render bằng `MathContent` (giải thích chữ thường cũ vẫn hiện bình thường); giới hạn nâng 1000 → 5000 ký tự/ô vì lưu HTML.
+- Xem trước câu điền ô trống không còn báo đỏ «✗ … bạn bỏ trống» ở mọi ô: xem trước điền sẵn đáp án đúng như bài làm đúng.
+
+### Xoá chuyên đề/tiết học sau khi đã gỡ khỏi lớp (01/12)
+
+#### Fixed
+
+- **API:** xoá chuyên đề / tiết thực hành không còn bị `409` bởi lần giao đã **gỡ khỏi lớp** (`class_content_items.removed_at`) mà chưa có bài làm — item đó xoá cùng tiết. Lần giao đã gỡ nhưng còn bài làm vẫn chặn (FK `attempts` RESTRICT, giữ lịch sử), thông báo thêm «X lần giao đã gỡ nhưng còn bài làm». Lỗi gặp trên JP: lớp VIP03 đã gỡ chuyên đề «Diệp Anh» nhưng xoá chuyên đề vẫn báo còn 1 lớp tham chiếu.
+- Docs: `docs/api/courses.md`.
+
+### Điền vào ô trống dạng trắc nghiệm — đọc hiểu đục lỗ (01/12)
+
+#### Added
+
+- **DB:** cột `questions.blank_choices`, `attempt_answers.blank_choices` (`JSONB?`, `string[][]`). Migration `20261201120000_fill_blank_choices`.
+- **API:** `blankChoices` trên `POST/PATCH /questions`, `/questions/bulk`; validate 2–6 phương án/ô, đáp án = đúng một phương án. Snapshot vào Bài làm lúc start, trả trong `AttemptQuestionDto`, ôn nhẹ, câu của tiết thực hành. Sửa phương án → cập nhật snapshot (chấm lại như sửa đáp án).
+- **Web (người soạn):** công tắc **Học sinh tự gõ / Chọn phương án** ở mục đáp án ô trống; mỗi ô 4 phương án mặc định (2–6), Enter nhảy phương án kế, tick ✓ đáp án, nhãn *Chưa chọn đáp án*; xem trước như học sinh.
+- **Web (học sinh):** ô trắc nghiệm hiện nhóm phương án đánh số 1–n (bấm chọn, bấm lại bỏ chọn); xem lại tô xanh đáp án, đỏ lựa chọn sai. Mobile 1 cột, ≥ sm 2 cột.
+
+### Dời báo cáo khảo sát + Báo cáo tiến độ giáo án (01/12)
+
+#### Added
+
+- **DB:** bảng `survey_deadline_extensions` (+ enum `SurveyDeadlineExtensionStatus`, partial unique một yêu cầu `pending` / (bài, lớp)); cột `lesson_task.report_milestone_date`; bảng `lesson_task_progress_reports`. Migration `20261201100000_survey_deadline_extension_and_lesson_task_report` (backfill mốc chỉ cho task còn mở có `due_date >= ngày deploy`).
+- **API:** `/survey-deadline-extensions` (gửi / danh sách duyệt / lịch sử lớp / bài lớp còn xin dời được `class/:classId/outstanding-surveys` / duyệt / từ chối / huỷ, chuông thông báo); `/lesson-task-progress-reports` (cảnh báo của tôi, trạng thái task, nộp báo cáo, danh sách cho Admin + Trưởng ban Chuyên môn; chỉ IT).
+- **Web:** dialog **Xin dời báo cáo**, trang **Yêu cầu dời báo cáo** (`/admin|staff/survey-deadline-extensions`), khối hạn khảo sát trên trang lớp; khối **Báo cáo tiến độ** trên trang task giáo án, trang `/admin|staff/lesson-task-progress-reports`.
+
+#### Changed
+
+- Hạn khảo sát ở mọi nơi (chặn tạo buổi, popup gia sư, cảnh báo kế toán) dùng **hạn áp** = max(`endDate`, hạn riêng đã duyệt). `GET /survey-warnings/my-warnings` trả thêm `surveyEndDate`, `extensionDate`, `pendingExtension`, `latestRejection`.
+- `SurveyReminderGate` gộp chặn khảo sát + chặn báo cáo tiến độ giáo án vào một popup.
+- Tạo / sửa `due_date` của task giáo án đặt lại mốc báo cáo.
+
+#### Fixed (test DevTools 01/12)
+
+- Popup gia sư hiện lại lý do từ chối cũ sau khi yêu cầu gửi lại đã được duyệt: `pendingExtension` / `latestRejection` giờ chỉ xét yêu cầu **mới nhất** của cặp (lớp, bài).
+- Khối «Hạn báo cáo khảo sát của lớp» hiện nút «Xin dời báo cáo» cho bài lớp đã báo cáo hoặc được loại trừ (bấm chỉ để nhận 400): nay chỉ liệt kê bài trong `outstanding-surveys`.
+- Khối **Báo cáo tiến độ** trên task đã hoàn thành / huỷ vẫn hiện «Mốc kế tiếp: …» (cột mốc còn giá trị cũ): nay hiện «Công việc đã đóng — không cần báo cáo thêm».
+
+### Cờ «Ghi hình buổi học» cấp khoá (30/11)
+
+#### Added
+
+- **DB:** cột `courses.record_sessions` (BOOLEAN NOT NULL default `false`), migration `20261130100000_course_record_sessions` bật cho khoá có tên chứa `THPT`, các khoá khác tắt.
+- **API:** `POST`/`PATCH /courses` nhận `record_sessions`; response có `recordSessions`. `ProtectedVideoService.trackSessionRecording(classId, url)` / `isSessionRecordingEnabled(classId)`. Danh sách buổi cho staff trả thêm `recordingEnabled`.
+- **Web:** Switch **Ghi hình buổi học** trong `CourseFormPopup`, badge **Ghi hình** ở danh sách / chi tiết khoá.
+
+#### Changed
+
+- **API:** tạo / sửa buổi chỉ gửi recording sang UNIOJ (worker R2) khi khoá của lớp bật ghi hình; khoá tắt vẫn lưu `recording_url` ở buổi. Học sinh ở khoá tắt nhận `hasRecording = false`, endpoint playback recording trả `state: 'none'` và không tự xếp hàng. Video tiết lý thuyết không đổi.
+- **Web:** form sửa buổi (`SessionHistoryTable`) chỉ hiện trạng thái đồng bộ / nút «Thử lại» khi `recordingEnabled`; khoá tắt hiện ghi chú link chỉ lưu ở buổi.
+
+### Gia sư tạo buổi học không lưu link video YouTube (30/11)
+
+#### Fixed
+
+- **API:** `POST /staff-ops/classes/:classId/sessions` bỏ sót `recordingUrl` khi map DTO sang `createSessionForStaff` → buổi do gia sư / Quản lý lớp tạo luôn lưu `recording_url = null` và không đưa video vào hàng đợi đồng bộ UniVideo. Controller nay chuyển `recordingUrl` xuống service. Luồng admin (`POST /sessions`) và sửa buổi (`PUT /staff-ops/sessions/:id`) không bị ảnh hưởng. Thêm `staff-ops-session.controller.spec.ts` chặn regression.
+
+### Dời buổi bù đã qua mà chưa dạy (29/11)
+
+#### Added
+
+- **Web:** popup **Buổi bù đã qua** (trang lớp admin + staff) cho sửa ngày, giờ, gia sư, ghi chú hoặc xoá các **buổi bù chưa dạy** (`linkedSessionId = null`, chưa có nhận xét buổi học), cùng quyền với buổi bù sắp tới. Buổi đã dạy chỉ xem với mọi role. Badge **Chưa dạy** / **Đã dạy** trên từng dòng, badge `n chưa dạy` trên nút mở popup.
+
+#### Changed
+
+- **Web:** `PastMakeupEventsPopup` chuyển sang `ResponsiveDialog`, render bên trong `MakeupScheduleCard` (prop `showPastEvents` thay `onOpenPastEvents`; 2 page bỏ popup riêng). Dialog buổi bù mở read-only cho buổi người xem không có quyền sửa (trước đây chỉ dựa vào `canEdit` chung). Khi dialog buổi bù mở, popup tạm ẩn (tránh 2 `aria-modal` + focus trap giành nhau), lưu/huỷ xong popup hiện lại. Backend không đổi.
+
+### Nút «Tạo nhân sự» cho Kế toán chi kiêm role trưởng (28/11)
+
+#### Fixed
+
+- **Web:** người vừa Kế toán chi (`accountant_expense`) vừa là role trưởng (Trưởng ban Đào tạo / Trưởng phòng Sale & CSKH / Trưởng ban Chuyên môn) mở `/staff/staffs` được đưa vào `AdminStaffPage` (ưu tiên Kế toán chi) — trang này không có **Tạo nhân sự** nên không tạo được tài khoản gia sư. `AdminStaffPage` nay hiện nút khi người xem là Admin hoặc có role trưởng (`STAFF_CREATOR_HEAD_ROLES` trong `lib/staff.constants.ts`). Backend không đổi (`POST /users/staff`).
+
+### Phương án trắc nghiệm rich text (26/11)
+
+#### Added
+
+- **Phương án câu trắc nghiệm (`single_choice`) soạn bằng `MathRichTextEditor`** thay ô nhập chữ thuần (`QuestionFormFields.tsx`): đậm / nghiêng / gạch chân / màu chữ, công thức, ảnh — như nhận định Đúng/Sai. Lưu HTML trong `options[]`; phương án cũ chữ thuần vẫn hiển thị/sửa được (`MathContent` render cả hai; API in PDF đã sanitize + KaTeX `options`). Không đổi API/schema.
+- Ô rỗng (`<p></p>`) bị chặn "Phương án không được để trống"; ô chỉ có công thức/ảnh hợp lệ (`isBlankHtml`).
+- Đổi loại câu sang **Câu sắp xếp** (thẻ chữ thuần, chấm theo chữ): `optionsAsPlainText` bỏ thẻ HTML, giữ chữ.
+- Test: `lib/question-option-rich-text.test.ts`.
+
+### Sửa câu hỏi không lưu chuyên đề / độ khó (26/11)
+
+#### Fixed
+
+- **`PATCH /questions/:id` bỏ qua `moduleId` + `difficultyLevelId`.** `UpdateQuestionDto` không khai báo hai field nên `ValidationPipe({ whitelist: true })` lặng lẽ xoá — form sửa câu đổi chuyên đề (vd Kanji → Từ vựng) báo "Đã cập nhật" nhưng tải lại vẫn chuyên đề cũ. Nay DTO nhận cả hai; service kiểm tra cùng khoá (khác khoá → `400`). Câu trong bộ đổi `moduleId` khác chuyên đề hiện tại → `400` "Câu trong bộ theo chuyên đề của bộ — đổi chuyên đề ở form bộ." (gửi đúng chuyên đề hiện tại vẫn qua).
+- Test: `dtos/question.dto.spec.ts` (field sống qua pipe whitelist), `question/question.service.spec.ts` (đổi chuyên đề / độ khó, khác khoá, câu trong bộ).
+
+### Editor rich text — gạch chân & màu chữ (26/11)
+
+#### Added
+
+- **Toolbar `MathRichTextEditor`** (soạn câu hỏi, bộ câu hỏi, tiết lý thuyết — mọi hồ sơ): nút **Gạch chân** (`<u>`, Underline có sẵn trong StarterKit, phím tắt Ctrl/Cmd+U) và **Màu chữ** (mở dải chọn màu ngay dưới toolbar: Mặc định / Đỏ / Xanh dương / Xanh lá / Cam / Tím; icon nhuộm theo màu đang áp tại con trỏ).
+- **Mark `textColor`** (`components/ui/rich-text-extensions.ts`): lưu `<span data-text-color="red">` theo bảng màu cố định `dtos/rich-text-color.dto.ts`, **không** dùng `style` — `sanitizeRichHtml` vẫn chặn `style`. Key lạ khi nạp HTML bị bỏ mark, giữ chữ. Màu render bằng CSS `--ue-text-color-*` trong `globals.css` (có bản dark), công thức KaTeX trong vùng tô màu đổi màu theo; đề in PDF (`EXAM_CSS`, API) có bảng màu tương ứng.
+- Test: `lib/rich-text-color.test.ts` (mark + gạch chân), bổ sung `lib/rich-html.sanitize.test.ts` (giữ `<u>` / `data-text-color`, bỏ `style`).
+
+### Instance Physics (Vật lý) (24/11)
+
+#### Added
+
+- **Hồ sơ môn `physics`:** `LMS_PROFILE=physics`, cờ giống hệt `eng` (chưa có tính năng LMS riêng); app-config enum + `LmsProfile` web thêm `physics`; chữ ký nhận xét Zalo "— Gia sư UniEdu Vật lý".
+- **Instance thứ tư trên VPS:** `deploy/instances.json` thêm `physics` (`/root/UnicornsEduPhysics`, `unicorns-physics`, `127.0.0.1:8082`); `.env.production.physics.example`.
+- **Data stack:** DB `uniedu_physics`, `storage-physics` (`127.0.0.1:55004`), network `uniedu-data-physics`; `gen-env.sh` nhận 4 URL, `backup.sh` dump thêm physics; Studio local `studio.sh up physics` (cổng 64326).
+- **Docs:** runbook Phần F (bootstrap Physics) + checklist; `vps-local-supabase.md` mục thêm instance vào data stack đang chạy; bổ sung ADR hồ sơ môn.
+
+### LMS JP — Giới hạn ký tự câu tự luận (23/11)
+
+#### Added
+
+- **Giới hạn ký tự câu trả lời tự luận (hồ sơ JP):** người soạn nhập **Giới hạn ký tự** (1–5000, để trống = không giới hạn) thay cho ô chọn "Ô ngắn / Ô dài". Học sinh thấy bộ đếm `n/N ký tự`, textarea `maxLength` chặn gõ/dán quá (bài làm + ôn nhẹ). Server chặn `400` khi lưu bài / nộp quiz ôn nhẹ vượt giới hạn (`assertEssayWithinLimit`). Cột mới `questions.essay_max_chars`, `attempt_answers.essay_max_chars` (snapshot lúc start) — migration `20261123100000_essay_max_chars`; cờ hồ sơ + app-config `essayMaxChars` (JP `true`). Nhập từ AI: prompt/kiểm tra/màn soát dùng `essayMaxChars`.
+
+#### Changed
+
+- Form soạn câu JP không còn chọn kiểu ô tự luận; lưu câu tự luận gửi `essayInputSize: null` (câu cũ "ô ngắn" sửa lại thành ô nhiều dòng). Câu cũ chưa sửa vẫn hiển thị như trước; API vẫn nhận `essayInputSize`.
+
+#### Fixed
+
+- **Ô "Giới hạn ký tự" hiện bubble kiểm tra tiếng Anh của trình duyệt** ("Value must be greater than or equal to 1.") khi nhập `0`/số lẻ: `EssayMaxCharsField` đổi sang `type="text"` + `inputMode="numeric"`, chỉ giữ chữ số; số ngoài 1–5000 báo bằng toast Sonner.
+- **Tab "Xem trước" không phản ánh giới hạn:** `QuestionPreview` truyền `essayMaxChars` (giá trị hợp lệ đang nhập) → xem trước có `maxLength` + bộ đếm `0/N ký tự` như học sinh thấy.
+
+### Rà soát LMS hồ sơ JP — sửa lỗi soạn câu / bộ câu hỏi (20/11)
+
+#### Fixed
+
+- **Thêm / sửa câu trong Bộ câu hỏi không lưu, dialog bộ bị đóng:** `ResponsiveDialog` không dùng portal nên form soạn câu (`QuestionFormDialog`) nằm lồng trong form bộ (`SharedMaterialFormDialog`); submit câu nổi bọt lên form bộ → lưu bộ + đóng, câu mất. Sửa: `QuestionFormDialog` gọi `stopPropagation()` khi submit; form bộ thành `<form id>` rỗng, ô tên và nút Lưu gắn qua thuộc tính `form` — thân dialog không còn bọc trong `<form>`.
+- **Câu điền ô trống:** bấm **+ Thêm đáp án hợp lệ** đưa con trỏ vào ô đáp án vừa thêm (`FillBlankAnswerFields`).
+- **Thông báo lỗi form soạn câu** báo đúng trường thiếu: "Chọn chuyên đề" / "Chọn độ khó" / "Nhập nội dung câu hỏi" (trước: một câu gộp). Nhãn Chuyên đề, Độ khó có dấu `*` bắt buộc.
+- **Trọng số câu (JP):** bấm nút **Trọng số** thì ô nhập tự focus + bôi đen số cũ (`PracticeQuestionLinkItem`).
+- **Dialog thêm câu vào tiết thực hành** (`AddPracticeQuestionDialog`): câu điền ô trống hiện 【1】【2】 thay cho dấu `[[___]]`; câu sắp xếp ghi "n thẻ" thay vì "n đáp án".
+- **Chèn ô trống / vị trí trống đúng tại con trỏ:** trước đây **Chèn ô trống** (câu điền ô) và **Chèn vị trí trống** (bộ câu hỏi) luôn nối vào cuối nội dung, người soạn phải cắt-dán. Giờ `MathRichTextEditor` có `handleRef` (`insertTextAtCursor`, `textBeforeInsertPoint`) và chèn tại con trỏ; chưa chạm vào editor thì chèn cuối. Con trỏ nằm giữa dấu `[[…]]` được dời ra sau dấu (`offsetPastMarker`) để không làm hỏng dấu.
+- **Đáp án ô trống tự dời khi chèn ô vào giữa:** đáp án gắn theo thứ tự ô, nên chèn ô mới trước ô cũ sẽ chèn một khung đáp án trống tại đúng chỉ số (`insertBlankAnswerSlot`) — đáp án các ô sau giữ nguyên ô của nó.
+- **Trang làm bài trên mobile:** lưới câu (dính dưới đồng hồ) thành **một hàng vuốt ngang** thay cho lưới nhiều hàng — đề 40 câu trước chiếm ~nửa màn hình 375px, giờ ~86px. Desktop (`lg`) giữ lưới (`StudentAttemptQuestionGrid`).
+
+#### Changed
+
+- Nút **Câu có sẵn** trong bộ câu hỏi đổi nhãn thành **Chuyển câu có sẵn** (nói rõ câu bị chuyển vào bộ, không còn là câu lẻ).
+
+- **Toolbar editor (`MathRichTextEditor`)**: nút khối code Py / C++ và **Chèn code song song** chỉ hiện ở hồ sơ IT (`appConfig.profile === "it"`). Nội dung đã có khối code vẫn hiển thị / sửa bình thường.
+- Thêm tài liệu hướng dẫn sử dụng: `docs/Hướng dẫn LMS JP.md`.
+
+### Trưởng kết thúc / mở lại lớp, sửa Lịch lớp; link video trong tin Zalo (18/11)
+
+#### Changed
+
+- **Kết thúc lớp** (`POST /class/:id/end`) mở cho **Trưởng ban Đào tạo** và **Trưởng phòng Sale & CSKH** trên mọi lớp đang chạy (trước: chỉ Admin). Response lọc học phí/lương theo người xem.
+- **Mở lại lớp**: hai role trưởng gửi được `status` qua `PATCH /class/:id/basic-info` (popup Thông tin lớp hiện ô Trạng thái). Mở lại không khôi phục học sinh, gia sư, lịch.
+- **Lịch lớp** mở cho hai role trưởng: `PATCH /class/:id/schedule`, resync Google Calendar lịch cố định, tạo/sửa/xoá/resync lịch bù. Trang lớp hiện nút **Chỉnh sửa** / **Đồng bộ Google** và thao tác lịch bù cho hai trưởng. Response `PATCH schedule` (`{ class, warnings }`) lọc lương/trợ cấp gia sư trên `class` bên trong. Trưởng ban Đào tạo ở lớp mình quản lý (workspace `/staff/classes/:id`) kết thúc/mở lại lớp qua ô Trạng thái của popup Thông tin lớp. **Cho gia sư nghỉ** và **xoá lớp** vẫn chỉ Admin.
+- **Copy nhận xét buổi học (Zalo)**: thêm khối `🎥 Video buổi học:` + link YouTube gốc của recording sau Tutorial, trước chữ ký; bỏ khối khi buổi chưa có link. Template legacy không đổi. ADR Video bảo vệ có mục sửa đổi 2026-11-18.
 
 ### Mọi người thấy mọi khoá học, chỉ chặn nội dung (17/11)
 

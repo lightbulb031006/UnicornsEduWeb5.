@@ -51,6 +51,10 @@ export type StaffShellRouteFlags = {
   isStaffSurveysRoute: boolean;
   isStaffCoursesRoute: boolean;
   isStaffDirectTopUpQueueRoute: boolean;
+  /** Duyệt **Yêu cầu dời báo cáo khảo sát** — Ban Đào tạo (API lọc theo lớp quản lý). */
+  isStaffSurveyDeadlineExtensionsRoute: boolean;
+  /** Danh sách **Báo cáo tiến độ giáo án** — Trưởng ban Chuyên môn. */
+  isStaffLessonTaskProgressReportsRoute: boolean;
 };
 
 export type StaffShellAccessContext = {
@@ -299,6 +303,12 @@ function resolveStaffShellRouteFlags(pathname: string): StaffShellRouteFlags {
   const isStaffDirectTopUpQueueRoute = pathname.startsWith(
     "/staff/wallet-direct-topup-requests",
   );
+  const isStaffSurveyDeadlineExtensionsRoute = pathname.startsWith(
+    "/staff/survey-deadline-extensions",
+  );
+  const isStaffLessonTaskProgressReportsRoute = pathname.startsWith(
+    "/staff/lesson-task-progress-reports",
+  );
   const isAssistantAdminLikeRoute =
     isAssistantDashboardRoute ||
     isAssistantUsersRoute ||
@@ -347,6 +357,8 @@ function resolveStaffShellRouteFlags(pathname: string): StaffShellRouteFlags {
     isStaffSurveysRoute,
     isStaffCoursesRoute,
     isStaffDirectTopUpQueueRoute,
+    isStaffSurveyDeadlineExtensionsRoute,
+    isStaffLessonTaskProgressReportsRoute,
   };
 }
 
@@ -398,6 +410,12 @@ export function resolveStaffShellRouteAccess(
           : flags.isStaffDirectTopUpQueueRoute
             ? // 14/11: Trưởng phòng Sale & CSKH duyệt hàng chờ nạp thẳng.
               isAssistantStaff
+          : flags.isStaffSurveyDeadlineExtensionsRoute
+            ? hasStaffWorkspaceAccess && isStaffOrAdmin && isTraining
+          : flags.isStaffLessonTaskProgressReportsRoute
+            ? hasStaffWorkspaceAccess &&
+              isStaffOrAdmin &&
+              lessonWorkspace.isLessonPlanHead
           : flags.isStaffCalendarRoute
             ? hasStaffWorkspaceAccess && (isAdmin || isTeacher || isTraining)
             : flags.isStaffSurveysRoute
@@ -415,10 +433,12 @@ export function resolveStaffShellRouteAccess(
                       ? (hasStaffWorkspaceAccess &&
                           isStaffOrAdmin &&
                           // #272: Trưởng phòng Sale & CSKH xem mọi lớp (không lương gia sư).
+                          // 08/12/2026: CSKH xem lớp có học sinh mình chăm sóc.
                           (isAccountantIncome ||
                             isAccountantExpense ||
                             isTraining ||
-                            isAssistant)) ||
+                            isAssistant ||
+                            isCustomerCare)) ||
                         (flags.isStaffClassDetailRoute &&
                           hasStaffWorkspaceAccess &&
                           (isAdmin ||

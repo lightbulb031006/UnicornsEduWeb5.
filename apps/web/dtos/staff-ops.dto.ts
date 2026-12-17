@@ -77,6 +77,33 @@ export interface StaffOpsCreateSessionPayload extends SessionReviewFields {
   attendance?: StaffOpsSessionAttendancePayload[];
 }
 
+/** Kết quả `GET /staff-ops/classes/:classId/sessions/schedule-match`. */
+export interface StaffOpsSessionScheduleMatchResponse {
+  teacherId: string;
+  matchesSchedule: boolean;
+}
+
+/** Buổi gốc chưa dạy mà buổi học lệch lịch sẽ bù (chọn từ cảnh báo chưa dạy). */
+export interface SessionMakeupLink {
+  scheduleEntryId: string;
+  originalDate: string;
+  /** Bắt buộc khi buổi gốc chưa giải trình. */
+  explanationReason?: string;
+}
+
+/** Body `POST /staff-ops/classes/:id/makeup-sessions`. */
+export interface StaffOpsCreateMakeupSessionPayload
+  extends StaffOpsCreateSessionPayload {
+  makeupBaselineScheduleEntryId: string;
+  makeupOriginalDate: string;
+  makeupExplanationReason?: string;
+}
+
+export interface StaffOpsCreateMakeupSessionResponse {
+  session: SessionItem;
+  makeupEvent: { id: string; warnings?: string[] };
+}
+
 export interface StaffOpsUpdateSessionPayload extends SessionReviewFields {
   date?: string;
   startTime?: string;

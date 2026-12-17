@@ -13,12 +13,16 @@ export function redactLessonVideo<T extends { videoUrl: string | null }>(
   };
 }
 
+/**
+ * `recordingEnabled` = khoá của lớp bật «Ghi hình buổi học». Khoá tắt thì link không
+ * được gửi worker nên học sinh không có recording để xem → `hasRecording = false`.
+ */
 export function redactSessionRecording<
   T extends { recordingUrl: string | null },
->(session: T): T & { hasRecording: boolean } {
+>(session: T, recordingEnabled: boolean): T & { hasRecording: boolean } {
   return {
     ...session,
     recordingUrl: null,
-    hasRecording: Boolean(session.recordingUrl?.trim()),
+    hasRecording: recordingEnabled && Boolean(session.recordingUrl?.trim()),
   };
 }

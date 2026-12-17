@@ -146,9 +146,26 @@ export interface TeacherSurveyWarningDto {
     surveyId: string;
     name: string;
     startDate: string | null;
+    /** Hạn áp cho lớp: muộn hơn giữa `endDate` của bài và **hạn riêng** (nếu có). */
     endDate: string | null;
+    /** `endDate` gốc của bài khảo sát. */
+    surveyEndDate: string | null;
+    /** **Hạn riêng** đã được duyệt cho lớp (YYYY-MM-DD); `null` khi chưa dời. */
+    extensionDate: string | null;
     /** Đang trong khung **chặn khảo sát sắp hạn**: gia sư không tạo được buổi học, popup không có «Để sau». */
     blocking: boolean;
+    /** Yêu cầu dời đang chờ duyệt của lớp cho bài này (vẫn bị chặn trong lúc chờ). */
+    pendingExtension: {
+      id: string;
+      requestedDate: string;
+      reason: string;
+    } | null;
+    /** Yêu cầu dời gần nhất bị từ chối (chỉ khi không có yêu cầu đang chờ). */
+    latestRejection: {
+      id: string;
+      requestedDate: string;
+      rejectReason: string | null;
+    } | null;
   }[];
 }
 

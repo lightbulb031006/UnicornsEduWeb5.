@@ -15,6 +15,10 @@ export type PracticeStatsStudentStatus =
 export interface PracticeStatsQuestionRateDto {
   questionId: string;
   order: number;
+  /** Nhãn số câu trong đề gốc: "4", hoặc "3.1" với ý của câu lớn. */
+  label: string;
+  /** Câu lớn chứa câu này; null = câu đứng riêng / câu của bộ. */
+  compoundId: string | null;
   type: "single_choice" | "essay" | "true_false_group" | "true_false" | "fill_blank" | "ordering";
   correctCount: number;
   sampleCount: number;
@@ -55,7 +59,21 @@ export interface PracticeStatsDto {
   scoreMax: number | null;
   pendingEssayCount: number;
   questions: PracticeStatsQuestionRateDto[];
+  /** Thống kê cấp câu lớn (rỗng khi tiết không có câu lớn). */
+  compounds: PracticeStatsCompoundRateDto[];
   students: PracticeStatsStudentRowDto[];
+}
+
+/** Thống kê một câu lớn: điểm đạt trung bình trên tổng điểm các ý. */
+export interface PracticeStatsCompoundRateDto {
+  compoundId: string;
+  /** Số câu lớn trong đề gốc: "3". */
+  label: string;
+  /** Yêu cầu (HTML). */
+  prompt: string;
+  sampleCount: number;
+  /** 0..1 — trung bình (điểm đạt / điểm tối đa của câu lớn). */
+  scoreRate: number;
 }
 
 /** Một lượt đã nộp trong bộ chọn lượt của màn Bài làm. */

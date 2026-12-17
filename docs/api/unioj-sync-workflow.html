@@ -1,0 +1,789 @@
+<title>Đồng bộ LMS–UNIOJ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Workflow đồng bộ quyền học sinh LMS → UNIOJ (đợt 2, 07/12/2026) và việc UNIOJ cần làm thêm.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Noto+Serif:ital@0;1&display=swap">
+<style>
+  :root {
+    --paper: #f5f5f5;
+    --paper-2: #ececec;
+    --ink: #2d3142;
+    --muted: #4f5d75;
+    --soft: #5a6580;
+    --rule: rgba(45, 49, 66, 0.12);
+    --rule-strong: rgba(45, 49, 66, 0.30);
+    --accent: #bf4520;
+    --accent-tint: rgba(191, 69, 32, 0.08);
+    --link: #2e5aa8;
+    --f-title: 'Instrument Serif', 'Noto Serif', Georgia, serif;
+    --f-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --f-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #2d3142;
+      --paper-2: #393e53;
+      --ink: #f5f5f5;
+      --muted: #bfc0c0;
+      --soft: #949eb2;
+      --rule: rgba(245, 245, 245, 0.12);
+      --rule-strong: rgba(245, 245, 245, 0.30);
+      --accent: #f08a59;
+      --accent-tint: rgba(240, 138, 89, 0.10);
+      --link: #739fdf;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #2d3142;
+    --paper-2: #393e53;
+    --ink: #f5f5f5;
+    --muted: #bfc0c0;
+    --soft: #949eb2;
+    --rule: rgba(245, 245, 245, 0.12);
+    --rule-strong: rgba(245, 245, 245, 0.30);
+    --accent: #f08a59;
+    --accent-tint: rgba(240, 138, 89, 0.10);
+    --link: #739fdf;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--f-sans);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page {
+    max-width: 992px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 48px 64px;
+  }
+  .eyebrow {
+    font-family: var(--f-mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--soft);
+    margin: 0;
+  }
+  h1 {
+    font-family: var(--f-title);
+    font-weight: 400;
+    font-size: clamp(34px, 6vw, 52px);
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+    margin: 12px 0 14px;
+    text-wrap: balance;
+  }
+  h1 em { color: var(--accent); }
+  h2 {
+    font-family: var(--f-title);
+    font-weight: 400;
+    font-size: clamp(26px, 4vw, 32px);
+    line-height: 1.15;
+    margin: 0 0 10px;
+    text-wrap: balance;
+  }
+  h3 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 24px 0 8px;
+  }
+  p, li { max-width: 68ch; }
+  .lede { color: var(--muted); font-size: 17px; margin: 0; }
+  code, .mono { font-family: var(--f-mono); font-size: 0.86em; }
+  :not(pre) > code {
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 0 4px;
+    overflow-wrap: anywhere;
+  }
+  a { color: var(--link); }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin-top: 20px;
+    padding-top: 14px;
+    border-top: 1px solid var(--rule);
+    font-family: var(--f-mono);
+    font-size: 12px;
+    color: var(--soft);
+  }
+  .meta b { color: var(--ink); font-weight: 500; }
+
+  .status {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin: 32px 0 8px;
+  }
+  @media (min-width: 760px) {
+    .status { grid-template-columns: 1.5fr 1.2fr 1fr; }
+  }
+  .card {
+    min-width: 0;
+    border: 1px solid var(--rule-strong);
+    border-radius: 8px;
+    padding: 16px 18px;
+    background: var(--paper);
+  }
+  .card.focal { border-color: var(--accent); background: var(--accent-tint); }
+  .card .eyebrow { font-size: 10px; }
+  .card.focal .eyebrow { color: var(--accent); }
+  .card h3 { margin: 6px 0 6px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+
+  section { margin-top: 56px; }
+  section > .eyebrow { margin-bottom: 6px; }
+  .section-lede { color: var(--muted); margin: 0 0 20px; }
+
+  figure { margin: 0; }
+  .diagram {
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    background: var(--paper);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .diagram svg { display: block; width: 100%; min-width: 960px; height: auto; }
+  figcaption {
+    font-family: var(--f-mono);
+    font-size: 11px;
+    color: var(--soft);
+    margin-top: 8px;
+  }
+  .scroll-hint { display: none; }
+  @media (max-width: 991px) { .scroll-hint { display: inline; } }
+
+  .notes { padding-left: 20px; margin: 16px 0 0; }
+  .notes li { margin: 4px 0; }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+  }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 14px; }
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+  tr:last-child td { border-bottom: 0; }
+  th {
+    font-family: var(--f-mono);
+    font-weight: 500;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--soft);
+    background: var(--paper-2);
+  }
+  td.num { font-family: var(--f-mono); color: var(--soft); width: 36px; }
+  td p { margin: 4px 0 0; color: var(--muted); }
+  .tag {
+    display: inline-block;
+    white-space: nowrap;
+    font-family: var(--f-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border: 1px solid var(--rule-strong);
+    border-radius: 2px;
+    padding: 1px 6px;
+    color: var(--muted);
+  }
+  .tag.block { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
+
+  .code-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  @media (min-width: 760px) { .code-grid { grid-template-columns: 1.15fr 0.85fr; } }
+  .code-grid > div { min-width: 0; }
+  pre {
+    margin: 0;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-family: var(--f-mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .code-label { margin: 0 0 6px; }
+
+  ol.steps { padding-left: 22px; margin: 16px 0 0; }
+  ol.steps li { margin: 8px 0; }
+  .callout {
+    border-left: 2px solid var(--accent);
+    padding: 4px 0 4px 14px;
+    margin: 20px 0 0;
+    font-family: var(--f-title);
+    font-style: italic;
+    font-size: 19px;
+    line-height: 1.4;
+    color: var(--muted);
+  }
+
+  footer {
+    margin-top: 64px;
+    padding-top: 14px;
+    border-top: 1px solid var(--rule);
+    font-family: var(--f-mono);
+    font-size: 11.5px;
+    color: var(--soft);
+  }
+  footer p { margin: 2px 0; max-width: none; }
+
+  /* ---------- SVG skin (diagram-design default) ---------- */
+  .dd .bg { fill: var(--paper); }
+  .dd .mask { fill: var(--paper); }
+  .dd .node { fill: var(--paper); stroke: var(--ink); stroke-width: 1; }
+  .dd .node-ext { fill: var(--paper); stroke: var(--rule-strong); stroke-width: 1; }
+  .dd .node-focal { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.2; }
+  .dd .frame { fill: none; stroke: var(--rule-strong); stroke-width: 1; stroke-dasharray: 4 4; }
+  .dd .frag { fill: none; stroke: var(--rule-strong); stroke-width: 1; }
+  .dd .tagbox { fill: var(--paper-2); stroke: var(--rule-strong); stroke-width: 0.8; }
+  .dd .tagbox-focal { fill: var(--paper); stroke: var(--accent); stroke-width: 0.8; }
+  .dd .rule { stroke: var(--rule-strong); stroke-width: 1; }
+  .dd .rule-dash { stroke: var(--rule-strong); stroke-width: 1; stroke-dasharray: 3 3; }
+  .dd .lifeline { stroke: var(--soft); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
+  .dd .ln { fill: none; stroke: var(--muted); stroke-width: 1.2; }
+  .dd .ln-ret { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
+  .dd .ln-link { fill: none; stroke: var(--link); stroke-width: 1.2; }
+  .dd .ln-accent { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+  .dd .mk { fill: var(--muted); }
+  .dd .mk-link { fill: var(--link); }
+  .dd .mk-accent { fill: var(--accent); }
+  .dd .dot { fill: var(--ink); }
+  .dd .dot-merge { fill: var(--muted); }
+  .dd text { font-family: var(--f-sans); }
+  .dd .t-name { font-weight: 600; font-size: 14px; fill: var(--ink); }
+  .dd .t-name-sm { font-weight: 600; font-size: 13px; fill: var(--ink); }
+  .dd .t-sub { font-family: var(--f-mono); font-size: 9px; fill: var(--muted); }
+  .dd .t-tag { font-family: var(--f-mono); font-size: 8px; letter-spacing: 0.08em; fill: var(--muted); }
+  .dd .t-tag-focal { font-family: var(--f-mono); font-size: 8px; letter-spacing: 0.08em; fill: var(--accent); }
+  .dd .t-eyebrow { font-family: var(--f-mono); font-size: 8px; letter-spacing: 0.12em; fill: var(--soft); }
+  .dd .t-arrow { font-family: var(--f-mono); font-size: 8px; letter-spacing: 0.06em; fill: var(--muted); }
+  .dd .t-arrow-link { font-family: var(--f-mono); font-size: 8px; letter-spacing: 0.06em; fill: var(--link); }
+  .dd .t-arrow-accent { font-family: var(--f-mono); font-size: 8px; letter-spacing: 0.06em; fill: var(--accent); font-weight: 500; }
+  .dd .t-note { font-family: var(--f-mono); font-size: 9px; fill: var(--link); }
+  .dd .t-callout { font-family: var(--f-title); font-style: italic; font-size: 15px; fill: var(--muted); }
+  .dd .t-legend { font-family: var(--f-mono); font-size: 9px; fill: var(--soft); }
+</style>
+
+<main class="page">
+  <header>
+    <p class="eyebrow">LMS → UNIOJ · Đợt 2 · 07/12/2026</p>
+    <h1>Đồng bộ học sinh LMS → UNIOJ: <em>quyền theo giai đoạn học</em></h1>
+    <p class="lede">LMS quyết định mỗi học sinh có role <code>unistudent</code> hay không và thuộc lớp OJ nào, rồi gửi sang UNIOJ dưới dạng một ảnh chụp đầy đủ. Tài liệu này tóm tắt luồng đó và liệt kê việc UNIOJ cần làm thêm để LMS bật đồng bộ.</p>
+    <div class="meta">
+      <span>Gửi: <b>Đội kỹ thuật UNIOJ</b></span>
+      <span>Từ: <b>Đội LMS UniEdu (instance IT)</b></span>
+      <span>Cơ sở API: <b>https://oj.uniedu.vn</b></span>
+      <span>Đặc tả chi tiết: <b>unioj-student-sync-request-dot2.md</b></span>
+    </div>
+  </header>
+
+  <div class="status">
+    <article class="card">
+      <p class="eyebrow">Phía LMS</p>
+      <h3>Đã code xong, công tắc đang tắt</h3>
+      <p>Luật quyền, hàng đợi gửi (outbox), job gửi mỗi phút, UI chọn giai đoạn học và liên kết OJ của lớp/khoá đã có. <code>UNIOJ_STUDENT_SYNC_ENABLED</code> đang tắt nên chưa gửi gì.</p>
+    </article>
+    <article class="card">
+      <p class="eyebrow">Phía UNIOJ</p>
+      <h3>Cần làm thêm</h3>
+      <p>§8.2 trường <code>role_active</code> khi tạo tài khoản, §8.3 endpoint <code>PUT …/access/</code>, và partner thêm/rời organization.</p>
+    </article>
+    <article class="card focal">
+      <p class="eyebrow">Đang chặn</p>
+      <h3>§8.3 PUT access</h3>
+      <p>Chưa có endpoint này thì lệnh đặt quyền nhận 404, LMS đánh dấu <code>failed</code> và không gửi lại.</p>
+    </article>
+  </div>
+
+  <!-- ============ 1. STATE MACHINE ============ -->
+  <section id="giai-doan">
+    <p class="eyebrow">01 · Giai đoạn học</p>
+    <h2>Mỗi giai đoạn ứng với một bộ quyền OJ</h2>
+    <p class="section-lede">Học sinh đang học ở một trong ba giai đoạn. Nghỉ học (hoặc xoá hồ sơ) ở giai đoạn nào cũng gỡ hết quyền; tài khoản OJ giữ nguyên.</p>
+    <figure>
+      <div class="diagram">
+        <svg class="dd" viewBox="0 0 960 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="unioj-stage-title unioj-stage-desc">
+          <title id="unioj-stage-title">Giai đoạn học và quyền OJ tương ứng</title>
+          <desc id="unioj-stage-desc">Tạo mới vào giai đoạn Học sinh test: không role, vào lớp Test id 25. Sang Học thử: có role, không lớp. Lên Học chính thức: quyền tính theo từng lớp. Nghỉ học hoặc xoá hồ sơ từ bất kỳ giai đoạn nào: không role, rời mọi lớp. Học lại thì tính lại theo giai đoạn.</desc>
+          <defs>
+            <marker id="s1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="bg" x="0" y="0" width="960" height="480"/>
+
+          <!-- container -->
+          <rect class="frame" x="24" y="56" width="912" height="192" rx="8"/>
+          <text class="t-eyebrow" x="40" y="78">ĐANG HỌC · STATUS = ACTIVE</text>
+
+          <!-- arrows first -->
+          <line class="ln" x1="62" y1="168" x2="119" y2="168" marker-end="url(#s1-arrow)"/>
+          <rect class="mask" x="68" y="149" width="46" height="11"/>
+          <text class="t-arrow" x="91" y="158" text-anchor="middle">TẠO MỚI</text>
+
+          <line class="ln" x1="320" y1="168" x2="407" y2="168" marker-end="url(#s1-arrow)"/>
+          <rect class="mask" x="327" y="149" width="74" height="11"/>
+          <text class="t-arrow" x="364" y="158" text-anchor="middle">SANG HỌC THỬ</text>
+
+          <line class="ln" x1="608" y1="168" x2="695" y2="168" marker-end="url(#s1-arrow)"/>
+          <rect class="mask" x="620" y="149" width="64" height="11"/>
+          <text class="t-arrow" x="652" y="158" text-anchor="middle">CHÍNH THỨC</text>
+
+          <line class="ln" x1="472" y1="248" x2="472" y2="319" marker-end="url(#s1-arrow)"/>
+          <rect class="mask" x="411" y="278" width="53" height="11"/>
+          <text class="t-arrow" x="460" y="287" text-anchor="end">NGHỈ HỌC</text>
+
+          <line class="ln-ret" x1="536" y1="320" x2="536" y2="249" marker-end="url(#s1-arrow)"/>
+          <rect class="mask" x="544" y="278" width="47" height="11"/>
+          <text class="t-arrow" x="548" y="287">HỌC LẠI</text>
+
+          <!-- start -->
+          <circle class="dot" cx="56" cy="168" r="6"/>
+
+          <!-- Test -->
+          <rect class="mask" x="120" y="116" width="200" height="104" rx="6"/>
+          <rect class="node" x="120" y="116" width="200" height="104" rx="6"/>
+          <rect class="tagbox" x="132" y="128" width="34" height="14" rx="2"/>
+          <text class="t-tag" x="138" y="138">TEST</text>
+          <text class="t-name" x="132" y="166">Học sinh test</text>
+          <text class="t-sub" x="132" y="188">role_active: false</text>
+          <text class="t-sub" x="132" y="204">organization_ids: [25]</text>
+
+          <!-- Trial -->
+          <rect class="mask" x="408" y="116" width="200" height="104" rx="6"/>
+          <rect class="node" x="408" y="116" width="200" height="104" rx="6"/>
+          <rect class="tagbox" x="420" y="128" width="40" height="14" rx="2"/>
+          <text class="t-tag" x="426" y="138">TRIAL</text>
+          <text class="t-name" x="420" y="166">Học thử</text>
+          <text class="t-sub" x="420" y="188">role_active: true</text>
+          <text class="t-sub" x="420" y="204">organization_ids: []</text>
+
+          <!-- Official (focal) -->
+          <rect class="mask" x="696" y="116" width="200" height="104" rx="6"/>
+          <rect class="node-focal" x="696" y="116" width="200" height="104" rx="6"/>
+          <rect class="tagbox-focal" x="708" y="128" width="56" height="14" rx="2"/>
+          <text class="t-tag-focal" x="714" y="138">OFFICIAL</text>
+          <text class="t-name" x="708" y="166">Học chính thức</text>
+          <text class="t-sub" x="708" y="188">role_active: theo lớp</text>
+          <text class="t-sub" x="708" y="204">organization_ids: theo lớp</text>
+
+          <!-- Inactive -->
+          <rect class="mask" x="380" y="320" width="248" height="104" rx="6"/>
+          <rect class="node" x="380" y="320" width="248" height="104" rx="6"/>
+          <rect class="tagbox" x="392" y="332" width="56" height="14" rx="2"/>
+          <text class="t-tag" x="398" y="342">INACTIVE</text>
+          <text class="t-name" x="392" y="370">Nghỉ học / xoá hồ sơ</text>
+          <text class="t-sub" x="392" y="392">role_active: false</text>
+          <text class="t-sub" x="392" y="408">leave_all_organizations: true</text>
+
+          <!-- annotations -->
+          <text class="t-sub" x="120" y="272">[25] = /organization/25-testdauvao</text>
+          <text class="t-callout" x="356" y="362" text-anchor="end">Tài khoản OJ giữ nguyên,</text>
+          <text class="t-callout" x="356" y="380" text-anchor="end">chỉ gỡ quyền.</text>
+          <text class="t-callout" x="656" y="352">Đổi giai đoạn theo hướng nào</text>
+          <text class="t-callout" x="656" y="370">cũng được: mỗi lần đổi, LMS</text>
+          <text class="t-callout" x="656" y="388">gửi lại toàn bộ quyền.</text>
+
+          <!-- legend -->
+          <line class="rule" x1="24" y1="444" x2="936" y2="444"/>
+          <rect class="node" x="24" y="455" width="16" height="10" rx="2"/>
+          <text class="t-legend" x="48" y="463">Quyền cố định theo giai đoạn</text>
+          <rect class="node-focal" x="250" y="455" width="16" height="10" rx="2"/>
+          <text class="t-legend" x="274" y="463">Quyền tính theo từng lớp (sơ đồ 03)</text>
+          <line class="ln-ret" x1="510" y1="460" x2="540" y2="460"/>
+          <text class="t-legend" x="548" y="463">Học lại: tính lại theo giai đoạn đang lưu</text>
+        </svg>
+      </div>
+      <figcaption>Hình 1 · Trạng thái học sinh trên LMS và quyền OJ LMS gửi đi<span class="scroll-hint"> · kéo ngang để xem đủ</span></figcaption>
+    </figure>
+  </section>
+
+  <!-- ============ 2. SEQUENCE ============ -->
+  <section id="luong-gui">
+    <p class="eyebrow">02 · Luồng gửi</p>
+    <h2>LMS gửi qua hàng đợi, mỗi phút một lượt</h2>
+    <p class="section-lede">Tạo tài khoản là lệnh đồng bộ (chờ UNIOJ trả lời). Mọi thay đổi quyền sau đó đi qua outbox và job nền, nên UNIOJ nhận lệnh trễ tối đa khoảng một phút.</p>
+    <figure>
+      <div class="diagram">
+        <svg class="dd" viewBox="0 0 960 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="unioj-sequence-title unioj-sequence-desc">
+          <title id="unioj-sequence-title">Trình tự gửi lệnh từ LMS sang UNIOJ</title>
+          <desc id="unioj-sequence-desc">Nhân viên tạo học sinh, LMS API gọi POST partner-students với role_active false, UNIOJ trả 201, LMS ghi lệnh sync_access vào outbox. Sau đó mỗi lần đổi dữ liệu, LMS thay lệnh đang chờ bằng ảnh chụp mới. Mỗi phút job lấy tối đa 50 lệnh, gửi PUT access sang UNIOJ (UNIOJ cần làm), nhận 200 hoặc ignored, rồi đánh dấu done hoặc hẹn gửi lại.</desc>
+          <defs>
+            <marker id="s2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="s2-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-link" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="s2-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-accent" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="bg" x="0" y="0" width="960" height="620"/>
+
+          <!-- lifelines -->
+          <line class="lifeline" x1="96" y1="72" x2="96" y2="572"/>
+          <line class="lifeline" x1="288" y1="72" x2="288" y2="572"/>
+          <line class="lifeline" x1="480" y1="72" x2="480" y2="572"/>
+          <line class="lifeline" x1="672" y1="72" x2="672" y2="572"/>
+          <line class="lifeline" x1="864" y1="72" x2="864" y2="572"/>
+
+          <!-- phase divider -->
+          <line class="rule-dash" x1="16" y1="272" x2="944" y2="272"/>
+          <rect class="mask" x="14" y="256" width="164" height="12"/>
+          <text class="t-eyebrow" x="16" y="265">SAU ĐÓ · MỖI LẦN ĐỔI DỮ LIỆU</text>
+
+          <!-- LOOP fragment -->
+          <rect class="frag" x="440" y="380" width="488" height="176" rx="4"/>
+          <rect class="tagbox" x="440" y="380" width="112" height="18" rx="2"/>
+          <text class="t-eyebrow" x="448" y="392">LOOP · MỖI PHÚT</text>
+
+          <!-- 1 create -->
+          <line class="ln" x1="96" y1="112" x2="287" y2="112" marker-end="url(#s2-arrow)"/>
+          <rect class="mask" x="155" y="94" width="74" height="11"/>
+          <text class="t-arrow" x="192" y="103" text-anchor="middle">TẠO HỌC SINH</text>
+
+          <!-- 2 POST -->
+          <line class="ln-link" x1="288" y1="152" x2="863" y2="152" marker-end="url(#s2-arrow-link)"/>
+          <rect class="mask" x="538" y="134" width="76" height="11"/>
+          <text class="t-arrow-link" x="576" y="143" text-anchor="middle">POST STUDENT</text>
+          <text class="t-note" x="576" y="170" text-anchor="middle">role_active: false · §8.2</text>
+
+          <!-- 3 201 -->
+          <line class="ln-ret" x1="864" y1="196" x2="289" y2="196" marker-end="url(#s2-arrow)"/>
+          <rect class="mask" x="541" y="178" width="70" height="11"/>
+          <text class="t-arrow" x="576" y="187" text-anchor="middle">201 CREATED</text>
+
+          <!-- 4 enqueue -->
+          <line class="ln" x1="288" y1="236" x2="479" y2="236" marker-end="url(#s2-arrow)"/>
+          <rect class="mask" x="349" y="218" width="70" height="11"/>
+          <text class="t-arrow" x="384" y="227" text-anchor="middle">SYNC_ACCESS</text>
+
+          <!-- 5 change -->
+          <line class="ln" x1="96" y1="312" x2="287" y2="312" marker-end="url(#s2-arrow)"/>
+          <rect class="mask" x="157" y="294" width="70" height="11"/>
+          <text class="t-arrow" x="192" y="303" text-anchor="middle">ĐỔI DỮ LIỆU</text>
+
+          <!-- 6 supersede -->
+          <line class="ln" x1="288" y1="352" x2="479" y2="352" marker-end="url(#s2-arrow)"/>
+          <rect class="mask" x="346" y="334" width="76" height="11"/>
+          <text class="t-arrow" x="384" y="343" text-anchor="middle">THAY PENDING</text>
+
+          <!-- 7 fetch -->
+          <line class="ln" x1="672" y1="428" x2="481" y2="428" marker-end="url(#s2-arrow)"/>
+          <rect class="mask" x="536" y="410" width="81" height="11"/>
+          <text class="t-arrow" x="576" y="419" text-anchor="middle">LẤY ≤ 50 LỆNH</text>
+
+          <!-- 8 PUT access (focal) -->
+          <line class="ln-accent" x1="672" y1="468" x2="863" y2="468" marker-end="url(#s2-arrow-accent)"/>
+          <rect class="mask" x="736" y="450" width="64" height="11"/>
+          <text class="t-arrow-accent" x="768" y="459" text-anchor="middle">PUT ACCESS</text>
+          <text class="t-arrow-accent" x="768" y="485" text-anchor="middle">CHƯA CÓ · §8.3</text>
+
+          <!-- 9 response -->
+          <line class="ln-ret" x1="864" y1="512" x2="673" y2="512" marker-end="url(#s2-arrow)"/>
+          <rect class="mask" x="728" y="494" width="81" height="11"/>
+          <text class="t-arrow" x="768" y="503" text-anchor="middle">200 / IGNORED</text>
+
+          <!-- 10 mark -->
+          <line class="ln" x1="672" y1="542" x2="481" y2="542" marker-end="url(#s2-arrow)"/>
+          <rect class="mask" x="538" y="524" width="76" height="11"/>
+          <text class="t-arrow" x="576" y="533" text-anchor="middle">DONE / RETRY</text>
+
+          <!-- actors (after arrows) -->
+          <rect class="mask" x="16" y="24" width="160" height="48" rx="6"/>
+          <rect class="node" x="16" y="24" width="160" height="48" rx="6"/>
+          <text class="t-name-sm" x="96" y="46" text-anchor="middle">Nhân viên LMS</text>
+          <text class="t-tag" x="96" y="62" text-anchor="middle">WEB ADMIN</text>
+
+          <rect class="mask" x="208" y="24" width="160" height="48" rx="6"/>
+          <rect class="node" x="208" y="24" width="160" height="48" rx="6"/>
+          <text class="t-name-sm" x="288" y="46" text-anchor="middle">LMS API</text>
+          <text class="t-tag" x="288" y="62" text-anchor="middle">NESTJS</text>
+
+          <rect class="mask" x="400" y="24" width="160" height="48" rx="6"/>
+          <rect class="node" x="400" y="24" width="160" height="48" rx="6"/>
+          <text class="t-name-sm" x="480" y="46" text-anchor="middle">Outbox</text>
+          <text class="t-tag" x="480" y="62" text-anchor="middle">SYNC_EVENTS</text>
+
+          <rect class="mask" x="592" y="24" width="160" height="48" rx="6"/>
+          <rect class="node" x="592" y="24" width="160" height="48" rx="6"/>
+          <text class="t-name-sm" x="672" y="46" text-anchor="middle">Job đồng bộ</text>
+          <text class="t-tag" x="672" y="62" text-anchor="middle">CRON · 1 PHÚT</text>
+
+          <rect class="mask" x="784" y="24" width="160" height="48" rx="6"/>
+          <rect class="node-ext" x="784" y="24" width="160" height="48" rx="6"/>
+          <text class="t-name-sm" x="864" y="46" text-anchor="middle">UNIOJ</text>
+          <text class="t-tag" x="864" y="62" text-anchor="middle">OJ.UNIEDU.VN</text>
+
+          <!-- legend -->
+          <line class="rule" x1="24" y1="588" x2="936" y2="588"/>
+          <line class="ln" x1="24" y1="604" x2="54" y2="604"/>
+          <text class="t-legend" x="62" y="607">Gọi / ghi</text>
+          <line class="ln-ret" x1="160" y1="604" x2="190" y2="604"/>
+          <text class="t-legend" x="198" y="607">Phản hồi</text>
+          <line class="ln-link" x1="296" y1="604" x2="326" y2="604"/>
+          <text class="t-legend" x="334" y="607">HTTP sang UNIOJ (đã có, cần thêm §8.2)</text>
+          <line class="ln-accent" x1="600" y1="604" x2="630" y2="604"/>
+          <text class="t-legend" x="638" y="607">Endpoint UNIOJ cần làm mới</text>
+        </svg>
+      </div>
+      <figcaption>Hình 2 · Từ thao tác trên LMS tới lệnh <code>PUT …/access/</code><span class="scroll-hint"> · kéo ngang để xem đủ</span></figcaption>
+    </figure>
+    <ul class="notes">
+      <li><b>Tạo tài khoản:</b> LMS gọi <code>POST /api/partner-students/</code> trước khi ghi gì phía mình, luôn kèm <code>"role_active": false</code>. Quyền thật (role + lớp) đến ngay sau bằng một lệnh <code>access</code>.</li>
+      <li><b>Khi nào LMS gửi lệnh mới:</b> đổi giai đoạn học, cho nghỉ / học lại / xoá hồ sơ, xếp hoặc bỏ học sinh khỏi lớp, kết thúc lớp, đổi cách liên kết OJ hoặc link lớp OJ của lớp, đổi khoá của lớp, bật/tắt Liên kết OJ của khoá.</li>
+      <li><b>Mỗi học sinh chỉ có một lệnh chờ:</b> lệnh mới thay lệnh chưa gửi. UNIOJ luôn nhận ảnh chụp mới nhất, không nhận chuỗi thay đổi.</li>
+      <li><b>Nhịp gửi:</b> job chạy mỗi phút, tối đa 50 lệnh một lượt. Mỗi lệnh giữ nguyên <code>event_id</code> qua mọi lần gửi lại.</li>
+      <li><b>Gửi lại:</b> <code>429</code>, <code>5xx</code>, timeout, lỗi mạng → gửi lại sau 1, 2, 4… phút (trần 60 phút), tôn trọng <code>Retry-After</code>. <code>400</code>, <code>404</code> và 4xx khác → <code>failed</code>, không gửi lại. <code>"ignored": true</code> tính là đã nhận.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 3. FLOWCHART ============ -->
+  <section id="luat-chinh-thuc">
+    <p class="eyebrow">03 · Học sinh chính thức</p>
+    <h2>Quyền của học sinh chính thức tính theo từng lớp</h2>
+    <p class="section-lede">LMS xét từng lớp học sinh đang học, rồi gộp lại thành một ảnh chụp. Học sinh test và học thử không đi qua bước này (quyền cố định ở hình 1).</p>
+    <figure>
+      <div class="diagram">
+        <svg class="dd" viewBox="0 0 960 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="unioj-rules-title unioj-rules-desc">
+          <title id="unioj-rules-title">Luật tính quyền OJ cho học sinh chính thức</title>
+          <desc id="unioj-rules-desc">Với mỗi lớp đang học: nếu khoá tắt Liên kết OJ thì bỏ qua lớp. Nếu bật, lớp liên kết kiểu role thì gán role unistudent, kiểu organization thì thêm id lớp OJ lấy từ link. Gộp lại: có role nếu có ít nhất một lớp role, danh sách lớp OJ là hợp các link. Không lớp nào đạt thì không role, không lớp.</desc>
+          <defs>
+            <marker id="s3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="bg" x="0" y="0" width="960" height="560"/>
+
+          <text class="t-eyebrow" x="24" y="40">CHỈ HỌC SINH CHÍNH THỨC, ĐANG HỌC</text>
+
+          <!-- arrows first -->
+          <line class="ln" x1="480" y1="64" x2="480" y2="103" marker-end="url(#s3-arrow)"/>
+
+          <line class="ln" x1="360" y1="152" x2="241" y2="152" marker-end="url(#s3-arrow)"/>
+          <rect class="mask" x="282" y="134" width="36" height="11"/>
+          <text class="t-arrow" x="300" y="143" text-anchor="middle">KHÔNG</text>
+
+          <line class="ln" x1="480" y1="200" x2="480" y2="255" marker-end="url(#s3-arrow)"/>
+          <rect class="mask" x="488" y="222" width="20" height="11"/>
+          <text class="t-arrow" x="492" y="231">CÓ</text>
+
+          <line class="ln" x1="360" y1="304" x2="241" y2="304" marker-end="url(#s3-arrow)"/>
+          <rect class="mask" x="285" y="286" width="30" height="11"/>
+          <text class="t-arrow" x="300" y="295" text-anchor="middle">ROLE</text>
+
+          <line class="ln" x1="600" y1="304" x2="719" y2="304" marker-end="url(#s3-arrow)"/>
+          <rect class="mask" x="623" y="286" width="74" height="11"/>
+          <text class="t-arrow" x="660" y="295" text-anchor="middle">ORGANIZATION</text>
+
+          <path class="ln" d="M140,332 V392 Q140,400 148,400 H476"/>
+          <path class="ln" d="M820,332 V392 Q820,400 812,400 H484"/>
+          <line class="ln" x1="480" y1="404" x2="480" y2="439" marker-end="url(#s3-arrow)"/>
+
+          <!-- start -->
+          <rect class="mask" x="370" y="24" width="220" height="40" rx="20"/>
+          <rect class="node" x="370" y="24" width="220" height="40" rx="20"/>
+          <text class="t-name-sm" x="480" y="48" text-anchor="middle">Mỗi lớp đang học</text>
+
+          <!-- decision 1 -->
+          <polygon class="mask" points="480,104 600,152 480,200 360,152"/>
+          <polygon class="node" points="480,104 600,152 480,200 360,152"/>
+          <text class="t-name-sm" x="480" y="148" text-anchor="middle">Khoá bật</text>
+          <text class="t-name-sm" x="480" y="165" text-anchor="middle">Liên kết OJ?</text>
+
+          <!-- skip -->
+          <rect class="mask" x="40" y="124" width="200" height="56" rx="6"/>
+          <rect class="node" x="40" y="124" width="200" height="56" rx="6"/>
+          <text class="t-name-sm" x="56" y="148">Bỏ qua lớp này</text>
+          <text class="t-sub" x="56" y="166">KHOÁ THPTQG</text>
+          <text class="t-callout" x="40" y="210">Kể cả khi lớp có link lớp OJ.</text>
+
+          <!-- decision 2 -->
+          <polygon class="mask" points="480,256 600,304 480,352 360,304"/>
+          <polygon class="node" points="480,256 600,304 480,352 360,304"/>
+          <text class="t-name-sm" x="480" y="300" text-anchor="middle">Cách liên kết</text>
+          <text class="t-name-sm" x="480" y="317" text-anchor="middle">của lớp?</text>
+
+          <!-- role -->
+          <rect class="mask" x="40" y="276" width="200" height="56" rx="6"/>
+          <rect class="node" x="40" y="276" width="200" height="56" rx="6"/>
+          <text class="t-name-sm" x="56" y="300">Gán role unistudent</text>
+          <text class="t-sub" x="56" y="318">BASIC · ADV · 1-1</text>
+
+          <!-- organization (focal) -->
+          <rect class="mask" x="720" y="276" width="200" height="56" rx="6"/>
+          <rect class="node-focal" x="720" y="276" width="200" height="56" rx="6"/>
+          <text class="t-name-sm" x="736" y="300">Vào lớp OJ theo link</text>
+          <text class="t-sub" x="736" y="318">PRE · ID LẤY TỪ URL</text>
+
+          <!-- merge + result -->
+          <circle class="dot-merge" cx="480" cy="400" r="4"/>
+          <rect class="mask" x="270" y="440" width="420" height="56" rx="20"/>
+          <rect class="node" x="270" y="440" width="420" height="56" rx="20"/>
+          <text class="t-name-sm" x="480" y="464" text-anchor="middle">Gộp thành một ảnh chụp quyền</text>
+          <text class="t-sub" x="480" y="482" text-anchor="middle">ROLE NẾU ≥ 1 LỚP ROLE · ORGS = HỢP CÁC LINK</text>
+          <text class="t-callout" x="706" y="462">Không lớp nào đạt:</text>
+          <text class="t-callout" x="706" y="480">không role, không lớp OJ.</text>
+
+          <!-- legend -->
+          <line class="rule" x1="24" y1="524" x2="936" y2="524"/>
+          <rect class="node" x="24" y="535" width="24" height="12" rx="6"/>
+          <text class="t-legend" x="56" y="544">Bắt đầu / kết quả</text>
+          <polygon class="node" points="200,535 208,541 200,547 192,541"/>
+          <text class="t-legend" x="216" y="544">Câu hỏi</text>
+          <rect class="node-focal" x="300" y="535" width="16" height="12" rx="2"/>
+          <text class="t-legend" x="324" y="544">Cần API thêm/rời organization phía UNIOJ</text>
+        </svg>
+      </div>
+      <figcaption>Hình 3 · Luật trong <code>computeUniojAccess</code> (LMS), áp cho từng học sinh chính thức<span class="scroll-hint"> · kéo ngang để xem đủ</span></figcaption>
+    </figure>
+    <p class="callout">Ví dụ: học sinh học một lớp PRE-HSG và một lớp THPTQG → không role, chỉ vào lớp OJ của lớp PRE. Học thêm lớp basic → có thêm role.</p>
+  </section>
+
+  <!-- ============ 4. REQUIREMENTS ============ -->
+  <section id="yeu-cau">
+    <p class="eyebrow">04 · Việc UNIOJ cần làm</p>
+    <h2>Yêu cầu bổ sung phía UNIOJ</h2>
+    <p class="section-lede">Ba mục đầu chặn việc bật đồng bộ. Các mục còn lại là hành vi cần có để luồng chạy đúng.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>#</th><th>Việc</th><th>Mức</th><th>Chi tiết</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num">1</td>
+            <td><code>PUT /api/partner-students/&lt;external_id&gt;/access/</code><p>§8.3</p></td>
+            <td><span class="tag block">Chặn bật</span></td>
+            <td>Nhận ảnh chụp <b>đầy đủ</b> quyền mong muốn (không phải thay đổi tương đối): đặt role theo <code>role_active</code>, thêm học sinh vào các lớp còn thiếu trong <code>organization_ids</code>, rời lớp không còn trong danh sách. Không đổi username, mật khẩu, lịch sử nộp bài. Idempotent.</td>
+          </tr>
+          <tr>
+            <td class="num">2</td>
+            <td>Trường <code>role_active</code> ở <code>POST /api/partner-students/</code><p>§8.2</p></td>
+            <td><span class="tag block">Chặn bật</span></td>
+            <td>Boolean, mặc định <code>true</code> khi không gửi (tương thích ngược). LMS luôn gửi <code>false</code>: tài khoản mới chưa có role <code>unistudent</code>.</td>
+          </tr>
+          <tr>
+            <td class="num">3</td>
+            <td>Partner thêm / rời organization<p>§8.4</p></td>
+            <td><span class="tag block">Chặn bật</span></td>
+            <td>Thêm thẳng học sinh vào lớp OJ, kể cả lớp private, không cần học sinh xin tham gia hay admin duyệt. Cần cho lớp Test (id 25) và các lớp PRE.</td>
+          </tr>
+          <tr>
+            <td class="num">4</td>
+            <td>Thứ tự lệnh và chống trùng<p>§4.5, §3.4</p></td>
+            <td><span class="tag">Bắt buộc</span></td>
+            <td>Lưu <code>occurred_at</code> của lệnh gần nhất đã áp cho mỗi học sinh. Lệnh cũ hơn → bỏ qua, trả <code>200</code> kèm <code>"ignored": true</code>. <code>event_id</code> đã xử lý → bỏ qua, trả <code>200</code>.</td>
+          </tr>
+          <tr>
+            <td class="num">5</td>
+            <td>Mã lỗi</td>
+            <td><span class="tag">Bắt buộc</span></td>
+            <td>Id lớp không tồn tại → <code>400 INVALID_FIELD</code> (<code>field: "organization_ids"</code>). Không tìm thấy học sinh → <code>404 STUDENT_NOT_FOUND</code>. LMS coi cả hai là <code>failed</code>, không gửi lại.</td>
+          </tr>
+          <tr>
+            <td class="num">6</td>
+            <td>Lưu danh sách lớp do partner thêm</td>
+            <td><span class="tag">Khuyến nghị</span></td>
+            <td>Để chỉ rời lớp LMS đã thêm, giữ lớp học sinh tự tham gia (trừ khi <code>leave_all_organizations = true</code>). Nếu khó, chấp nhận rời mọi lớp không có trong <code>organization_ids</code>, nhưng báo lại để LMS ghi nhận.</td>
+          </tr>
+          <tr>
+            <td class="num">7</td>
+            <td>Môi trường thử (staging)</td>
+            <td><span class="tag">Tuỳ chọn</span></td>
+            <td>Một base URL + key thử để LMS chạy toàn luồng trước khi bật trên production.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Mẫu request / response của §8.3</h3>
+    <div class="code-grid">
+      <div>
+        <p class="eyebrow code-label">Request · PUT …/UNIST-3fa9c01b7e/access/</p>
+<pre><code>{
+  "reason": "access_changed",
+  "event_id": "01JEXAMPLE0000000000000000",
+  "occurred_at": "2026-12-07T08:15:30Z",
+  "role_active": false,
+  "organization_ids": [25],
+  "leave_all_organizations": false
+}</code></pre>
+      </div>
+      <div>
+        <p class="eyebrow code-label">Response · 200</p>
+<pre><code>{
+  "data": {
+    "external_id": "UNIST-3fa9c01b7e",
+    "role_active": false,
+    "organization_ids": [25],
+    "ignored": false
+  }
+}</code></pre>
+      </div>
+    </div>
+    <div class="table-wrap" style="margin-top:16px">
+      <table>
+        <thead><tr><th>Trường</th><th>Ý nghĩa</th></tr></thead>
+        <tbody>
+          <tr><td><code>reason</code></td><td><code>access_changed</code> | <code>student_inactive</code> | <code>student_reactivated</code> | <code>student_deleted</code>. Chỉ để log.</td></tr>
+          <tr><td><code>event_id</code></td><td>ULID, giữ nguyên qua mọi lần gửi lại.</td></tr>
+          <tr><td><code>occurred_at</code></td><td>Thời điểm đổi trên LMS (UTC, ISO 8601). Dùng để bỏ lệnh đến trễ.</td></tr>
+          <tr><td><code>role_active</code></td><td><code>true</code> = có role <code>unistudent</code>, <code>false</code> = không.</td></tr>
+          <tr><td><code>organization_ids</code></td><td>Id lớp OJ (số đứng đầu slug: <code>/organization/25-testdauvao</code> → <code>25</code>) học sinh <b>phải</b> là thành viên. Có thể rỗng.</td></tr>
+          <tr><td><code>leave_all_organizations</code></td><td><code>true</code> khi nghỉ học / xoá hồ sơ: rời <b>mọi</b> lớp, kể cả lớp tự tham gia.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 5. QUESTIONS ============ -->
+  <section id="cau-hoi">
+    <p class="eyebrow">05 · Câu hỏi</p>
+    <h2>Cần UNIOJ trả lời</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>Câu hỏi</th><th>Vì sao LMS cần biết</th></tr></thead>
+        <tbody>
+          <tr><td class="num">1</td><td>Đã có API thêm/rời organization cho partner chưa? Nếu chưa, khi nào có?</td><td>Không có thì lớp Test và lớp PRE không chạy được.</td></tr>
+          <tr><td class="num">2</td><td>Bước rời lớp có phân biệt được lớp do partner thêm và lớp học sinh tự tham gia không?</td><td>Quyết định LMS có cần báo trước cho học sinh rằng lớp tự tham gia có thể bị rời.</td></tr>
+          <tr><td class="num">3</td><td>Lớp Test có cần học sinh được duyệt (organization private) không, hay partner thêm thẳng được?</td><td>Học sinh test phải vào lớp Test ngay sau khi tạo tài khoản.</td></tr>
+          <tr><td class="num">4</td><td>Học sinh không có role <code>unistudent</code> (học sinh test, lớp PRE) vẫn làm bài trong lớp OJ được chứ?</td><td>Hai nhóm này chỉ có quyền qua lớp, không có role.</td></tr>
+          <tr><td class="num">5</td><td>Học sinh chưa có tài khoản gắn <code>external_id</code> (tạo trước 26/11 hoặc lúc đồng bộ ngắt): ghép tài khoản có sẵn theo username, tạo tài khoản không cần mật khẩu từ LMS, hay cả hai? (§8.7)</td><td>Nhóm này LMS chưa quản được quyền, vận hành vẫn phải làm tay.</td></tr>
+          <tr><td class="num">6</td><td>Ngày dự kiến xong §8.2, §8.3, §8.4?</td><td>Để LMS xếp lịch bật và đối soát.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 6. LMS NEXT ============ -->
+  <section id="sau-khi-xong">
+    <p class="eyebrow">06 · Sau khi UNIOJ xong</p>
+    <h2>LMS bật đồng bộ thế nào</h2>
+    <ol class="steps">
+      <li>UNIOJ báo đã xong mục 1–3 (lý tưởng là trên staging trước) và trả lời 6 câu hỏi ở mục 05. Hai bên chạy kịch bản nghiệm thu §8.8.</li>
+      <li>LMS bật <code>UNIOJ_STUDENT_SYNC_ENABLED=true</code>. Lớp Test mặc định là lớp 25 trên production; staging đặt <code>UNIOJ_TEST_ORGANIZATION_URL</code>.</li>
+      <li>LMS gửi lại ảnh chụp quyền hiện tại cho mọi học sinh đã có tài khoản OJ (script gửi lại đang chuẩn bị, chưa chạy). UNIOJ sẽ nhận một loạt <code>PUT …/access/</code>, tối đa 50 lệnh mỗi phút. Vì mỗi lệnh là ảnh chụp đầy đủ, lượt này cũng bù luôn các thay đổi xảy ra lúc công tắc tắt.</li>
+      <li>Hai bên đối soát vài học sinh mẫu ở mỗi giai đoạn (test, học thử, chính thức lớp basic, chính thức lớp PRE, nghỉ).</li>
+    </ol>
+  </section>
+
+  <footer>
+    <p>Đặc tả chi tiết: unioj-student-sync-request-dot2.md (mục 8.0–8.10) · nối tiếp tài liệu 21/11</p>
+    <p>Cập nhật 07/12/2026 · Đội LMS UniEdu</p>
+  </footer>
+</main>

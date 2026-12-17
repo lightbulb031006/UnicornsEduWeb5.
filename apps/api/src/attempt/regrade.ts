@@ -18,11 +18,13 @@ export async function regradeQuestionAnswerKey(
     correctIndex?: number | null;
     tfAnswerKey?: boolean[];
     blankAnswerKey?: string[][];
+    /** Câu điền ô trống dạng trắc nghiệm: phương án từng ô mới (null = bỏ trắc nghiệm). */
+    blankChoices?: string[][] | null;
     /** Câu sắp xếp: thẻ theo thứ tự đúng mới. */
     orderingKey?: string[];
   },
 ): Promise<number> {
-  const { blankAnswerKey, orderingKey, ...optionKey } = key;
+  const { blankAnswerKey, blankChoices, orderingKey, ...optionKey } = key;
   const data: Prisma.AttemptAnswerUpdateManyMutationInput = {};
   if (optionKey.correctIndex !== undefined) {
     data.correctIndex = optionKey.correctIndex;
@@ -33,6 +35,7 @@ export async function regradeQuestionAnswerKey(
   if (
     Object.keys(data).length === 0 &&
     blankAnswerKey === undefined &&
+    blankChoices === undefined &&
     orderingKey === undefined
   ) {
     return 0;
@@ -56,21 +59,29 @@ export async function regradeQuestionAnswerKey(
     }
   }
 
-  if (blankAnswerKey !== undefined) {
-    // Chỉ snapshot cùng số ô: thêm/bớt ô không làm bài cũ đổi.
+  if (blankAnswerKey !== undefined || blankChoices !== undefined) {
+    // Chỉ snapshot cùng số ô: thêm/bớt ô không làm bài cũ đổi. Phương án ô
+    // trắc nghiệm đi cùng đáp án (học sinh gửi chữ phương án đã chọn).
     const rows = await tx.attemptAnswer.findMany({
       where: { questionId, type: QuestionType.fill_blank },
       select: { id: true, blankAnswerKey: true },
     });
     for (const row of rows) {
+      const count = parseBlankAnswerKey(row.blankAnswerKey).length;
       if (
-        parseBlankAnswerKey(row.blankAnswerKey).length !== blankAnswerKey.length
+        (blankAnswerKey !== undefined && count !== blankAnswerKey.length) ||
+        (blankChoices != null && count !== blankChoices.length)
       ) {
         continue;
       }
       await tx.attemptAnswer.update({
         where: { id: row.id },
-        data: { blankAnswerKey },
+        data: {
+          ...(blankAnswerKey !== undefined ? { blankAnswerKey } : {}),
+          ...(blankChoices !== undefined
+            ? { blankChoices: blankChoices ?? Prisma.DbNull }
+            : {}),
+        },
       });
     }
   }
@@ -132,4 +143,35 @@ export async function regradeQuestionAnswerKey(
     });
   }
   return attempts.length;
+}
+
+/**
+ * Sửa giải thích từng ô của câu điền ô trống: ghi vào snapshot mọi Bài làm chứa
+ * câu (kể cả đã nộp — học sinh xem lại thấy giải thích mới). Chỉ snapshot cùng
+ * số ô, như đáp án. Không đụng điểm.
+ *
+ * @returns số snapshot đã cập nhật.
+ */
+export async function syncBlankExplanationSnapshots(
+  tx: Prisma.TransactionClient,
+  questionId: string,
+  blankExplanations: string[] | null,
+): Promise<number> {
+  const rows = await tx.attemptAnswer.findMany({
+    where: { questionId, type: QuestionType.fill_blank },
+    select: { id: true, blankAnswerKey: true },
+  });
+  let updated = 0;
+  for (const row of rows) {
+    const count = parseBlankAnswerKey(row.blankAnswerKey).length;
+    if (blankExplanations !== null && count !== blankExplanations.length) {
+      continue;
+    }
+    await tx.attemptAnswer.update({
+      where: { id: row.id },
+      data: { blankExplanations: blankExplanations ?? Prisma.DbNull },
+    });
+    updated += 1;
+  }
+  return updated;
 }

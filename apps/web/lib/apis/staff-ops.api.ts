@@ -30,7 +30,10 @@ import type {
 import type {
   StaffOpsAddClassTeacherPayload,
   StaffOpsCreateClassPayload,
+  StaffOpsCreateMakeupSessionPayload,
+  StaffOpsCreateMakeupSessionResponse,
   StaffOpsCreateSessionPayload,
+  StaffOpsSessionScheduleMatchResponse,
   StaffOpsSessionMonthYearParams,
   StaffOpsUpdateClassSchedulePayload,
   StaffOpsUpdateClassTeacherPayPayload,
@@ -252,6 +255,32 @@ export async function createSession(
   const safeId = encodeURIComponent(classId);
   const response = await api.post(`/staff-ops/classes/${safeId}/sessions`, data);
   return response.data as SessionItem;
+}
+
+/** Ngày/giờ buổi dự định tạo có khớp lịch cố định hoặc lịch bù của gia sư không. */
+export async function checkSessionScheduleMatch(
+  classId: string,
+  params: { date: string; startTime?: string; teacherId?: string },
+): Promise<StaffOpsSessionScheduleMatchResponse> {
+  const safeId = encodeURIComponent(classId);
+  const response = await api.get<StaffOpsSessionScheduleMatchResponse>(
+    `/staff-ops/classes/${safeId}/sessions/schedule-match`,
+    { params },
+  );
+  return response.data;
+}
+
+/** Tạo buổi lệch lịch như buổi bù: giải trình (nếu chưa có) + buổi bù + buổi học. */
+export async function createMakeupSession(
+  classId: string,
+  data: StaffOpsCreateMakeupSessionPayload,
+): Promise<StaffOpsCreateMakeupSessionResponse> {
+  const safeId = encodeURIComponent(classId);
+  const response = await api.post<StaffOpsCreateMakeupSessionResponse>(
+    `/staff-ops/classes/${safeId}/makeup-sessions`,
+    data,
+  );
+  return response.data;
 }
 
 export async function updateSession(

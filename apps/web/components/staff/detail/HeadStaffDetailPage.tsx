@@ -32,6 +32,7 @@ import { getDefaultMonthKey } from "@/lib/month-format";
 import { formatCustomerCarePercent } from "@/lib/sale-cs-team";
 import { hasSaleCsHeadAccess } from "@/lib/sale-cs-head-access";
 import { hasTrainingAccess } from "@/lib/training-access";
+import { ROLE_LABELS } from "@/lib/staff.constants";
 
 const PAGE_CLASS =
   "flex min-h-0 flex-1 flex-col gap-4 bg-bg-primary p-4 pb-8 sm:p-6";
@@ -44,6 +45,7 @@ const PAGE_CLASS =
  * - Ban Đào Tạo: gia sư, Trưởng ban thêm Ban Chuyên môn / Đào tạo
  *   (`/training/tutors`).
  * Không email, SĐT, CCCD, ngân hàng, thu nhập, lương cứng, thuế, thanh toán.
+ * Cấp dưới: trưởng thêm/sửa/xoá thưởng/phạt chờ thanh toán (card «Thưởng tháng»).
  * Bấm avatar / tên mở «Thông tin nhân sự» khi có quyền chỉnh.
  */
 export default function HeadStaffDetailPage({
@@ -131,6 +133,16 @@ export default function HeadStaffDetailPage({
     : tutor?.management?.permissions.canViewBonuses
       ? "training"
       : null;
+  // Thêm/sửa/xoá thưởng/phạt: cờ từ đúng nguồn đang hiển thị card thưởng.
+  const canManageBonuses =
+    bonusSource === "saleCsTeam"
+      ? Boolean(member?.permissions.canManageBonuses)
+      : bonusSource === "training"
+        ? Boolean(tutor?.management?.permissions.canManageBonuses)
+        : false;
+  const bonusWorkTypeOptions = roles
+    .filter((role) => role !== "admin" && ROLE_LABELS[role])
+    .map((role) => ROLE_LABELS[role]);
   const hasMonthlySection = Boolean(member) || bonusSource != null;
   const canOpenInfo = Boolean(member) || Boolean(trainingManagement);
   // 16/11: đổi tên đăng nhập — cùng phạm vi khoá tài khoản; ưu tiên route
@@ -239,7 +251,10 @@ export default function HeadStaffDetailPage({
             <StaffBonusViewCard
               source={bonusSource}
               staffId={staffId}
+              staffName={member?.fullName ?? tutor?.fullName ?? ""}
               month={month}
+              canManage={canManageBonuses}
+              workTypeOptions={bonusWorkTypeOptions}
             />
           ) : null}
         </div>

@@ -13,6 +13,7 @@ import {
   IsEmail,
   IsEnum,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -25,11 +26,12 @@ import {
 import {
   Gender,
   StaffRole,
+  StudentLearningStage,
   StudentStatus,
   UserRole,
   UserStatus,
 } from 'generated/enums';
-import { IsClassId } from '../common/entity-id.validators';
+import { IsClassId, IsStaffId } from '../common/entity-id.validators';
 import { PaginationQueryDto } from './pagination.dto';
 import { CreateStaffDto } from './staff.dto';
 
@@ -126,6 +128,24 @@ export class AdminCreateUserDto {
   @Type(() => Boolean)
   @IsBoolean()
   emailVerified?: boolean;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Instance IT: tạo kèm tài khoản UNIOJ (username = account handle, cùng mật khẩu). Mặc định không. Đồng bộ OJ tắt mà gửi true → 400.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  create_unioj_account?: boolean;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Instance IT: tạo kèm tài khoản Moodle THPTQG (username = account handle, cùng mật khẩu). Mặc định không. Đồng bộ Moodle tắt mà gửi true → 400.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  create_moodle_account?: boolean;
 }
 
 export class AdminCreateStudentUserDto extends CreateUserDto {
@@ -156,6 +176,32 @@ export class AdminCreateStudentUserDto extends CreateUserDto {
   @IsString()
   parent_phone?: string;
 
+  @ApiPropertyOptional({ example: 'parent@example.com' })
+  @IsOptional()
+  @IsEmail()
+  parent_email?: string;
+
+  @ApiPropertyOptional({
+    example: 'UNISTAFF-c3d4e5f6a7',
+    description:
+      'Người chăm sóc (CSKH) gán ngay khi tạo. Chỉ Admin / Trưởng phòng Sale & CSKH; CSKH thuần luôn tự là Người chăm sóc.',
+  })
+  @IsOptional()
+  @IsStaffId()
+  customer_care_staff_id?: string;
+
+  @ApiPropertyOptional({
+    example: 0.2,
+    description:
+      '% CSKH (0.00 - 0.99) đi kèm `customer_care_staff_id`. Bỏ trống = % mặc định trên hồ sơ CSKH.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(0.99)
+  customer_care_profit_percent?: number;
+
   @ApiPropertyOptional({ example: 'Dat IELTS 7.0' })
   @IsOptional()
   @IsString()
@@ -165,6 +211,15 @@ export class AdminCreateStudentUserDto extends CreateUserDto {
   @IsOptional()
   @IsEnum(StudentStatus)
   status?: StudentStatus;
+
+  @ApiPropertyOptional({
+    enum: StudentLearningStage,
+    description:
+      'Giai đoạn học: test (Học sinh test) | trial (Học thử) | official (Học chính thức). Bỏ trống = official. Instance IT dùng để cấp quyền UNIOJ.',
+  })
+  @IsOptional()
+  @IsEnum(StudentLearningStage)
+  learningStage?: StudentLearningStage;
 
   @ApiProperty({
     description: 'Class ids assigned to the student at creation time.',
@@ -184,6 +239,24 @@ export class AdminCreateStudentUserDto extends CreateUserDto {
   @Type(() => Boolean)
   @IsBoolean()
   emailVerified?: boolean;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Instance IT: tạo kèm tài khoản UNIOJ (username = account handle, cùng mật khẩu). Mặc định không. Đồng bộ OJ tắt mà gửi true → 400.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  create_unioj_account?: boolean;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Instance IT: tạo kèm tài khoản Moodle THPTQG (username = account handle, cùng mật khẩu). Mặc định không. Đồng bộ Moodle tắt mà gửi true → 400.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  create_moodle_account?: boolean;
 }
 
 /**

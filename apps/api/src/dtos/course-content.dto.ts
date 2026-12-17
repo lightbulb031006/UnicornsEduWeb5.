@@ -15,12 +15,18 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
   Validate,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
-import { LessonKind } from 'generated/enums';
+import { Type } from 'class-transformer';
+import { LessonKind, QuestionSkill } from 'generated/enums';
 import { BlankAnswerConstraint } from './attempt.dto';
 import { CONTENT_LIMITS, HTTP_URL_OPTIONS } from './content-limits';
+
+/** Tổng điểm tối đa của một tiết: 1000 điểm (đơn vị 1/100). */
+export const LESSON_TOTAL_POINTS_MAX = 100_000;
 
 /** Product cap for practice lesson duration (12 hours). Matches FE + schema docs. */
 export const PRACTICE_DURATION_MIN_MINUTES = 1;
@@ -396,6 +402,14 @@ export class QuestionLinkCreateDto {
   @IsOptional()
   @IsIn(['required', 'elective_1', 'elective_2'])
   slot?: 'required' | 'elective_1' | 'elective_2';
+
+  @ApiPropertyOptional({
+    description:
+      'Thêm câu làm ý của câu lớn này (hồ sơ JP); `points` khi đó là trọng số tương đối của ý trong câu lớn. Bỏ trống = câu đứng riêng.',
+  })
+  @IsOptional()
+  @IsUUID()
+  compoundId?: string;
 }
 
 export class QuestionLinkUpdateDto {
@@ -443,26 +457,79 @@ export class ReorderQuestionLinksDto {
   linkIds: string[];
 }
 
+/** Điểm một câu/ý trong thang điểm tiết (đơn vị 1/100 điểm). */
+export class LessonScoreItemDto {
+  @ApiProperty({ description: 'ID liên kết câu hỏi (question_links.id)' })
+  @IsUUID()
+  linkId: string;
+
+  @ApiProperty({
+    description: 'Điểm câu/ý, đơn vị 1/100 điểm (vd 1,5 điểm = 150). ≥ 0.',
+  })
+  @IsInt()
+  @Min(0)
+  @Max(LESSON_TOTAL_POINTS_MAX)
+  score: number;
+}
+
+/** Đặt tổng điểm + điểm thành phần của tiết thực hành (hồ sơ JP). */
+export class LessonScoringUpdateDto {
+  @ApiProperty({
+    description:
+      'Tổng điểm tiết, đơn vị 1/100 điểm (vd 10 điểm = 1000). null = tắt, quay về chia 100 theo trọng số.',
+    nullable: true,
+    type: Number,
+  })
+  @ValidateIf((_, v) => v !== null)
+  @IsInt()
+  @Min(1)
+  @Max(LESSON_TOTAL_POINTS_MAX)
+  totalPoints: number | null;
+
+  @ApiProperty({
+    description:
+      'Điểm từng câu/ý — phải đủ mọi câu của tiết, Σ score = totalPoints. Bỏ qua khi totalPoints null.',
+    type: [LessonScoreItemDto],
+  })
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @ValidateNested({ each: true })
+  @Type(() => LessonScoreItemDto)
+  scores: LessonScoreItemDto[];
+}
+
 export interface QuestionLinkResponseDto {
   id: string;
   lessonId: string;
   questionId: string;
+  /** Câu lớn chứa câu này (ý); null = câu đứng riêng. */
+  compoundId: string | null;
   order: number | null;
   points: number | null;
+  /** Điểm tuyệt đối của câu/ý (tiết có tổng điểm, JP), đơn vị 1/100 điểm. */
+  score: number | null;
   slot: 'required' | 'elective_1' | 'elective_2';
   question: {
     id: string;
     courseId: string;
     moduleId: string;
     difficultyLevelId: string;
+    /** Kỹ năng (JP) — form sửa câu từ màn xếp đề cần để giữ giá trị. */
+    skills: QuestionSkill[];
     type: string;
     content: string;
     options: unknown;
     tfAnswerKey: boolean[];
     essayInputSize: 'short' | 'long' | null;
+    /** Giới hạn ký tự câu trả lời tự luận (JP); null = không giới hạn. */
+    essayMaxChars: number | null;
     tfLabelStyle: 'maru_batsu' | 'dung_sai' | 'true_false' | null;
     /** Đáp án hợp lệ từng ô (câu điền vào ô trống, JP). */
     blankAnswerKey: string[][] | null;
+    /** Phương án từng ô (câu điền ô trống dạng trắc nghiệm); null = tự gõ. */
+    blankChoices: string[][] | null;
+    /** Giải thích riêng từng ô (câu điền vào ô trống); null = không có. */
+    blankExplanations: string[] | null;
     sharedMaterialId: string | null;
     /** Audio nhúng (JP) — giữ khi sửa câu từ màn xếp đề. */
     audioId: string | null;
@@ -480,6 +547,94 @@ export class LessonQuizLinkDto {
   @IsArray()
   @IsString({ each: true })
   questionIds: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Gắn các câu làm ý của câu lớn này (hồ sơ JP). Bỏ trống = câu đứng riêng.',
+  })
+  @IsOptional()
+  @IsUUID()
+  compoundId?: string;
+}
+
+// ─── Câu lớn (CONTEXT.md — Câu lớn, Ý; hồ sơ JP) ───
+
+export class CompoundQuestionCreateDto {
+  @ApiProperty({ description: 'Yêu cầu chung (HTML chữ có định dạng)' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(CONTENT_LIMITS.sessionRichText)
+  prompt: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Trọng số câu lớn trong tiết thực hành (≥ 1, null = 1). Ôn nhẹ bỏ qua.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  points?: number | null;
+}
+
+export class CompoundQuestionUpdateDto {
+  @ApiPropertyOptional({ description: 'Yêu cầu chung (HTML chữ có định dạng)' })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(CONTENT_LIMITS.sessionRichText)
+  prompt?: string;
+
+  @ApiPropertyOptional({
+    description: 'Trọng số câu lớn trong tiết (≥ 1, null = 1)',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  points?: number | null;
+}
+
+export interface CompoundQuestionResponseDto {
+  id: string;
+  lessonId: string;
+  prompt: string;
+  order: number;
+  points: number | null;
+}
+
+/** Một mục ở cấp ngoài cùng của tiết: câu đứng riêng (hoặc câu của bộ) / câu lớn. */
+export class LessonLayoutItemDto {
+  @ApiPropertyOptional({ description: 'ID câu đứng riêng / câu của bộ' })
+  @IsOptional()
+  @IsUUID()
+  questionId?: string;
+
+  @ApiPropertyOptional({ description: 'ID câu lớn' })
+  @IsOptional()
+  @IsUUID()
+  compoundId?: string;
+
+  @ApiPropertyOptional({
+    description: 'ID các ý của câu lớn theo thứ tự (chỉ khi có compoundId)',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('all', { each: true })
+  questionIds?: string[];
+}
+
+export class LessonLayoutDto {
+  @ApiProperty({
+    description:
+      'Toàn bộ bố cục tiết theo thứ tự mới: mọi câu và mọi câu lớn của tiết, mỗi thứ đúng một lần.',
+    type: [LessonLayoutItemDto],
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LessonLayoutItemDto)
+  items: LessonLayoutItemDto[];
 }
 
 export class LessonQuizAnswerDto {
@@ -557,10 +712,16 @@ export interface LessonQuizResponseDto {
     answerGuide: string | null;
     /** Kiểu ô tự luận (JP): short = một dòng, long/null = nhiều dòng. */
     essayInputSize: 'short' | 'long' | null;
+    /** Giới hạn ký tự câu trả lời tự luận (JP); null = không giới hạn. */
+    essayMaxChars: number | null;
     /** Kiểu nhãn Câu Đúng/Sai (JP); null = ○/×. */
     tfLabelStyle: 'maru_batsu' | 'dung_sai' | 'true_false' | null;
     /** Đáp án hợp lệ từng ô — học sinh nhận null (chỉ biết `blankCount`). */
     blankAnswerKey: string[][] | null;
+    /** Phương án từng ô (câu điền ô trống dạng trắc nghiệm); null = tự gõ. */
+    blankChoices: string[][] | null;
+    /** Giải thích riêng từng ô (câu điền vào ô trống) — học sinh nhận cùng lúc với `explanation`. */
+    blankExplanations: string[] | null;
     /** Số ô trống (câu điền vào ô trống); loại khác = null / không có. */
     blankCount?: number | null;
     /** Audio nhúng (JP): signed URL ngắn hạn; null = không có. */
@@ -579,6 +740,10 @@ export interface QuestionLinkSummaryDto {
   totalPoints: number;
   /** Tổng trọng số (null tính là 1) — hồ sơ JP chia 100 theo trọng số. */
   totalWeight: number;
+  /** Tổng điểm gia sư đặt cho tiết (JP), đơn vị 1/100 điểm; null = chế độ trọng số. */
+  customTotalPoints: number | null;
+  /** Σ điểm từng câu (`score`, null = 0), đơn vị 1/100 điểm. Lệch `customTotalPoints` = cần sửa. */
+  scoreSum: number;
   /** Lý do đề sai form nhóm tự chọn (IT), null khi hợp lệ. Đề sai form bị chặn lúc bắt đầu làm bài. */
   formWarning: string | null;
 }

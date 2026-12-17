@@ -45,7 +45,7 @@ describe('ClassTimelineService — soft hide', () => {
     service = new ClassTimelineService(
       mockPrisma as any,
       staffAccess as any,
-      {} as any,
+      { isSessionRecordingEnabled: jest.fn().mockResolvedValue(true) } as any,
     );
   });
 

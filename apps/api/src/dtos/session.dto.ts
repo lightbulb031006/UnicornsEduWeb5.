@@ -547,6 +547,38 @@ export class UpdateStaffOpsSessionDto extends PartialType(
   OmitType(CreateStaffOpsSessionDto, ['teacherId'] as const),
 ) {}
 
+/**
+ * Tạo buổi học lệch lịch như một buổi bù cho một cảnh báo chưa dạy: lưu giải
+ * trình (nếu chưa có) + tạo buổi bù đúng ngày/giờ buổi + tạo buổi học liên kết.
+ */
+export class CreateStaffOpsMakeupSessionDto extends CreateStaffOpsSessionDto {
+  @ApiProperty({
+    description:
+      'Slot lịch cố định của buổi gốc chưa dạy (alert.scheduleEntryId).',
+    example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
+  })
+  @IsUUID()
+  makeupBaselineScheduleEntryId: string;
+
+  @ApiProperty({
+    description: 'Ngày gốc chưa dạy YYYY-MM-DD (alert.originalDate).',
+    example: '2026-12-01',
+  })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'makeupOriginalDate must use YYYY-MM-DD format',
+  })
+  makeupOriginalDate: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Lý do giải trình vắng. Bắt buộc khi buổi gốc chưa có giải trình; bỏ qua nếu đã giải trình.',
+    example: 'Gia sư bị ốm, đã báo phụ huynh dời sang hôm nay.',
+  })
+  @IsOptional()
+  @IsString()
+  makeupExplanationReason?: string;
+}
+
 /** Một dòng đổi trạng thái học thử (Trưởng ban Đào tạo, 14/11). */
 export class TrainingHeadAttendanceStatusDto {
   @ApiProperty({

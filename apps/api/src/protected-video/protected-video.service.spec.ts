@@ -68,7 +68,16 @@ describe('redact video url', () => {
       videoUrl: null,
       hasVideo: true,
     });
-    expect(redactSessionRecording({ recordingUrl: null })).toEqual({
+    expect(redactSessionRecording({ recordingUrl: null }, true)).toEqual({
+      recordingUrl: null,
+      hasRecording: false,
+    });
+  });
+
+  it('khoá tắt ghi hình → học sinh không thấy recording dù buổi có link', () => {
+    const session = { recordingUrl: 'https://youtu.be/x' };
+    expect(redactSessionRecording(session, true).hasRecording).toBe(true);
+    expect(redactSessionRecording(session, false)).toEqual({
       recordingUrl: null,
       hasRecording: false,
     });
@@ -84,6 +93,7 @@ describe('ProtectedVideoService', () => {
       upsert: jest.Mock;
       update: jest.Mock;
     };
+    class: { findUnique: jest.Mock };
   };
   let unioj: { isConfigured: boolean; submit: jest.Mock; get: jest.Mock };
 
@@ -125,8 +135,43 @@ describe('ProtectedVideoService', () => {
         upsert: jest.fn(),
         update: jest.fn().mockImplementation(({ data }) => row(data)),
       },
+      class: { findUnique: jest.fn() },
     };
     unioj = { isConfigured: true, submit: jest.fn(), get: jest.fn() };
+  });
+
+  describe('trackSessionRecording', () => {
+    const url = `https://youtu.be/${youtubeId}`;
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    it('khoá bật ghi hình → xếp hàng worker', async () => {
+      prisma.class.findUnique.mockResolvedValue({
+        course: { recordSessions: true },
+      });
+      prisma.protectedVideo.upsert.mockResolvedValue(row());
+      makeService().trackSessionRecording('class-1', url);
+      await flush();
+      await flush();
+      expect(prisma.protectedVideo.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { youtubeId } }),
+      );
+    });
+
+    it('khoá tắt ghi hình → không gửi worker', async () => {
+      prisma.class.findUnique.mockResolvedValue({
+        course: { recordSessions: false },
+      });
+      makeService().trackSessionRecording('class-1', url);
+      await flush();
+      await flush();
+      expect(prisma.protectedVideo.upsert).not.toHaveBeenCalled();
+      expect(unioj.submit).not.toHaveBeenCalled();
+    });
+
+    it('link không phải YouTube → không tra khoá', () => {
+      makeService().trackSessionRecording('class-1', 'https://example.com/a');
+      expect(prisma.class.findUnique).not.toHaveBeenCalled();
+    });
   });
 
   describe('issuePlayback', () => {

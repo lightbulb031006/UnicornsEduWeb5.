@@ -235,21 +235,21 @@ export type PricingModeChangeResult =
   | { ok: true; next: ClassPricingMode }
   | { ok: false; reason: string };
 
-export function requestClassPricingModeChange(options: {
+export async function requestClassPricingModeChange(options: {
   current: ClassPricingMode;
   next: ClassPricingMode;
   standardBlockCount: number | null;
   missingReason: string;
   requireConfirm: boolean;
-  confirm: () => boolean;
-}): PricingModeChangeResult {
+  confirm: () => boolean | Promise<boolean>;
+}): Promise<PricingModeChangeResult> {
   if (options.next === options.current) {
     return { ok: true, next: options.current };
   }
   if (options.next === "per_block" && (options.standardBlockCount == null || options.standardBlockCount <= 0)) {
     return { ok: false, reason: options.missingReason };
   }
-  if (options.requireConfirm && !options.confirm()) {
+  if (options.requireConfirm && !(await options.confirm())) {
     return { ok: false, reason: CLASS_PRICING_MODE_CHANGE_CONFIRM };
   }
   return { ok: true, next: options.next };

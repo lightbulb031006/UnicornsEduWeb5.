@@ -24,6 +24,7 @@ import type {
   AttemptQuestionDto,
   GradeEssayAnswerDto,
   PracticeStatsDto,
+  PracticeStatsCompoundRateDto,
   PracticeStatsQuestionRateDto,
   PracticeStatsStudentRowDto,
   SaveAttemptAnswerItemDto,
@@ -32,10 +33,15 @@ import type {
 } from 'src/dtos/attempt.dto';
 import {
   ATTEMPT_TOTAL_POINTS,
+  customLessonPoints,
   questionWeight,
-  splitTotalPoints,
-  splitTotalPointsByWeight,
 } from './split-total-points';
+import {
+  lessonUnits,
+  shuffleUnits,
+  unitLabels,
+  unitPoints,
+} from './compound-layout';
 import {
   autoGradedMaxOf,
   gradeAnswers,
@@ -43,13 +49,15 @@ import {
   normalizeTrueFalseChoices,
   tfChoicesOf,
 } from './grading';
-import { blankFieldsOf, parseBlankAnswerKey } from './fill-blank';
+import {
+  blankFieldsOf,
+  parseBlankAnswerKey,
+  parseBlankExplanations,
+} from './fill-blank';
 import { assertExamForm, examGroupRank, orderExamLinks } from './exam-form';
 import {
   orderingKeyOf,
-  groupByMaterial,
   setSlotOf,
-  shuffleMaterialBlocks,
   shuffleOrderingCards,
   shuffleQuestionOptions,
   shuffleWithinGroups,
@@ -60,6 +68,7 @@ import {
 } from './assignment-window';
 import { resolveAudioRefs } from 'src/question/audio-asset.service';
 import { attemptAudioView } from './audio-play';
+import { assertEssayWithinLimit } from './essay-limit';
 
 /** Include chấm/đọc bài: chỉ snapshot trên AttemptAnswer, không join Question live. */
 type AttemptWithAnswers = Prisma.AttemptGetPayload<{
@@ -169,34 +178,61 @@ export class AttemptService {
         'Đề chưa có câu hỏi, không thể bắt đầu làm bài.',
       );
     }
-    const scoring = this.currentScoring();
+    // JP: tiết có tổng điểm gia sư đặt → thang `custom_points` (đơn vị 1/100 điểm).
+    const customTotal = this.lmsProfile.config.questionWeights
+      ? (item.lesson?.totalPoints ?? null)
+      : null;
+    const scoring =
+      customTotal != null
+        ? AttemptScoring.custom_points
+        : this.currentScoring();
     const isIt = scoring === AttemptScoring.absolute_it;
-    const examLinks = isIt ? orderExamLinks(rawLinks) : rawLinks;
-    if (isIt) {
-      assertExamForm(examLinks);
-    }
-    // Đảo câu: đề IT giữ khung Phần I → bắt buộc → TC1 → TC2, xáo trong nhóm.
-    // Hồ sơ khác: Bộ câu hỏi là một khối liền nhau theo thứ tự bộ, xáo cả khối.
     const shuffle = item.shuffleQuestions;
-    const materialOf = (link: (typeof examLinks)[number]) =>
-      setSlotOf(link.question);
-    const links = isIt
-      ? shuffle
+    const compounds = isIt
+      ? []
+      : await this.prisma.compoundQuestion.findMany({
+          where: { lessonId },
+          select: { id: true, order: true, points: true, prompt: true },
+        });
+    const compoundById = new Map(compounds.map((c) => [c.id, c]));
+    let links: typeof rawLinks;
+    let pointsByIndex: number[];
+    if (isIt) {
+      // Đảo câu: đề IT giữ khung Phần I → bắt buộc → TC1 → TC2, xáo trong nhóm.
+      const examLinks = orderExamLinks(rawLinks);
+      assertExamForm(examLinks);
+      links = shuffle
         ? shuffleWithinGroups(examLinks, (link) => examGroupRank(link))
-        : examLinks
-      : shuffle
-        ? shuffleMaterialBlocks(examLinks, materialOf)
-        : groupByMaterial(examLinks, materialOf);
-    const pointsByIndex =
-      scoring === AttemptScoring.absolute_it
-        ? links.map((link) => itQuestionPoints(link.question.type))
-        : this.lmsProfile.config.questionWeights
-          ? // JP: chia 100 theo trọng số câu-trong-tiết, chốt vào snapshot.
-            splitTotalPointsByWeight(
-              ATTEMPT_TOTAL_POINTS,
-              links.map((link) => questionWeight(link.points)),
-            )
-          : splitTotalPoints(ATTEMPT_TOTAL_POINTS, links.length);
+        : examLinks;
+      pointsByIndex = links.map((link) => itQuestionPoints(link.question.type));
+    } else {
+      // Hồ sơ khác: Bộ câu hỏi là một khối theo thứ tự bộ; câu lớn là một khối
+      // (Đảo câu xáo cả ý bên trong). Điểm chia theo thứ tự hiển thị.
+      const canonical = lessonUnits(rawLinks, compounds, {
+        idOf: (link) => link.id,
+        orderOf: (link) => link.order,
+        compoundOf: (link) => link.compoundId,
+        setOf: (link) => setSlotOf(link.question),
+      });
+      const units = shuffle ? shuffleUnits(canonical) : canonical;
+      links = units.flatMap((unit) => unit.items);
+      if (customTotal != null) {
+        // JP có tổng điểm đặt sẵn: điểm từng câu/ý = `score`, chốt vào snapshot.
+        pointsByIndex = customLessonPoints(
+          customTotal,
+          links.map((link) => link.score),
+        );
+      } else {
+        // JP: chia 100 theo trọng số câu-trong-tiết / câu lớn, chốt vào snapshot.
+        const weighted = this.lmsProfile.config.questionWeights;
+        pointsByIndex = unitPoints(
+          units,
+          ATTEMPT_TOTAL_POINTS,
+          (link) => (weighted ? questionWeight(link.points) : 1),
+          (id) => (weighted ? questionWeight(compoundById.get(id)?.points) : 1),
+        );
+      }
+    }
 
     const startedAt = new Date();
     try {
@@ -245,11 +281,21 @@ export class AttemptService {
                 explanation: link.question.explanation,
                 answerGuide: link.question.answerGuide,
                 essayInputSize: link.question.essayInputSize,
+                essayMaxChars: link.question.essayMaxChars,
                 tfLabelStyle: link.question.tfLabelStyle,
                 blankAnswerKey:
                   link.question.blankAnswerKey === null
                     ? Prisma.JsonNull
                     : (link.question.blankAnswerKey as Prisma.InputJsonValue),
+                blankChoices:
+                  link.question.blankChoices === null
+                    ? Prisma.JsonNull
+                    : (link.question.blankChoices as Prisma.InputJsonValue),
+                blankExplanations:
+                  link.question.blankExplanations === null
+                    ? Prisma.JsonNull
+                    : (link.question
+                        .blankExplanations as Prisma.InputJsonValue),
                 difficultyLabel: link.question.difficultyLevel.name,
                 sharedMaterialId: link.question.sharedMaterialId,
                 sharedMaterialContent:
@@ -257,6 +303,10 @@ export class AttemptService {
                 audioId: link.question.audioId,
                 sharedMaterialAudioId:
                   link.question.sharedMaterial?.audioId ?? null,
+                compoundId: link.compoundId,
+                compoundPrompt: link.compoundId
+                  ? (compoundById.get(link.compoundId)?.prompt ?? null)
+                  : null,
               };
             }),
           },
@@ -346,6 +396,7 @@ export class AttemptService {
     const row = await this.loadOwned(classId, attemptId, studentId);
     if (row.status === AttemptStatus.in_progress) {
       const allowed = new Set(row.answers.map((a) => a.questionId));
+      assertEssayWithinLimit(row.answers, answers);
       const ops = answers
         .filter((item) => allowed.has(item.questionId))
         .map((item) =>
@@ -591,7 +642,7 @@ export class AttemptService {
       ? this.scoreMaxOf(latestAttempt)
       : null;
 
-    const questions = this.buildQuestionRates(
+    const rates = this.buildQuestionRates(
       item.lessonId,
       roster.map((r) => r.studentId),
       attemptsByStudent,
@@ -611,7 +662,7 @@ export class AttemptService {
       scoreMax: latestScoreMax,
       pendingEssayCount: students.filter((s) => s.status === 'pending_essay')
         .length,
-      questions: await questions,
+      ...(await rates),
       students,
     };
   }
@@ -980,29 +1031,84 @@ export class AttemptService {
           pointsAwarded: number | null;
           pointsPossible: number;
           type: QuestionType;
+          compoundId: string | null;
+          compoundPrompt: string | null;
         }>;
       }>
     >,
-  ): Promise<PracticeStatsQuestionRateDto[]> {
-    const blueprint = new Map<string, { order: number; type: QuestionType }>();
+  ): Promise<{
+    questions: PracticeStatsQuestionRateDto[];
+    compounds: PracticeStatsCompoundRateDto[];
+  }> {
+    type Meta = {
+      order: number;
+      label: string;
+      type: QuestionType;
+      compoundId: string | null;
+    };
+    const blueprint = new Map<string, Meta>();
+    // Câu lớn theo đề gốc: số câu lớn + yêu cầu hiện tại.
+    const compoundMeta = new Map<
+      string,
+      { order: number; label: string; prompt: string }
+    >();
 
     if (lessonId) {
-      const links = await this.prisma.questionLink.findMany({
-        where: { lessonId, question: { deletedAt: null } },
-        include: { question: { select: { id: true, type: true } } },
-        orderBy: [{ order: 'asc' }, { id: 'asc' }],
+      const [links, compounds] = await Promise.all([
+        this.prisma.questionLink.findMany({
+          where: { lessonId, question: { deletedAt: null } },
+          include: {
+            question: {
+              select: {
+                id: true,
+                type: true,
+                sharedMaterialId: true,
+                setPosition: true,
+              },
+            },
+          },
+          orderBy: [{ order: 'asc' }, { id: 'asc' }],
+        }),
+        this.prisma.compoundQuestion.findMany({
+          where: { lessonId },
+          select: { id: true, order: true, prompt: true },
+        }),
+      ]);
+      const units = lessonUnits(links, compounds, {
+        idOf: (link) => link.id,
+        orderOf: (link) => link.order,
+        compoundOf: (link) => link.compoundId,
+        setOf: (link) => setSlotOf(link.question),
       });
-      links.forEach((link, index) => {
-        blueprint.set(link.questionId, {
-          order: index + 1,
-          type: link.question.type,
+      const labels = unitLabels(units);
+      const promptOf = new Map(compounds.map((c) => [c.id, c.prompt]));
+      units
+        .flatMap((unit) => unit.items)
+        .forEach((link, index) => {
+          const compoundId = link.compoundId;
+          blueprint.set(link.questionId, {
+            order: index + 1,
+            label: labels[index],
+            type: link.question.type,
+            compoundId,
+          });
+          if (compoundId && !compoundMeta.has(compoundId)) {
+            compoundMeta.set(compoundId, {
+              order: index + 1,
+              label: labels[index].split('.')[0],
+              prompt: promptOf.get(compoundId) ?? '',
+            });
+          }
         });
-      });
     }
 
     const tallies = new Map<
       string,
       { correctCount: number; sampleCount: number }
+    >();
+    const compoundTallies = new Map<
+      string,
+      { rateSum: number; sampleCount: number }
     >();
 
     for (const studentId of rosterStudentIds) {
@@ -1010,11 +1116,17 @@ export class AttemptService {
         attemptsByStudent.get(studentId) ?? [],
       );
       if (!scored) continue;
+      const compoundScore = new Map<
+        string,
+        { awarded: number; possible: number }
+      >();
       for (const ans of scored.answers) {
         if (!blueprint.has(ans.questionId)) {
           blueprint.set(ans.questionId, {
             order: ans.order + 1,
+            label: String(ans.order + 1),
             type: ans.type,
+            compoundId: ans.compoundId,
           });
         }
         const row = tallies.get(ans.questionId) ?? {
@@ -1024,10 +1136,39 @@ export class AttemptService {
         row.sampleCount += 1;
         if (this.isAnswerCorrect(ans)) row.correctCount += 1;
         tallies.set(ans.questionId, row);
+        if (ans.compoundId) {
+          if (!compoundMeta.has(ans.compoundId)) {
+            compoundMeta.set(ans.compoundId, {
+              order: ans.order + 1,
+              label: String(ans.order + 1),
+              prompt: ans.compoundPrompt ?? '',
+            });
+          }
+          const score = compoundScore.get(ans.compoundId) ?? {
+            awarded: 0,
+            possible: 0,
+          };
+          score.awarded += ans.pointsAwarded ?? 0;
+          score.possible += ans.pointsPossible;
+          compoundScore.set(ans.compoundId, score);
+        }
+      }
+      for (const [compoundId, score] of compoundScore) {
+        const tally = compoundTallies.get(compoundId) ?? {
+          rateSum: 0,
+          sampleCount: 0,
+        };
+        tally.sampleCount += 1;
+        tally.rateSum +=
+          score.possible > 0 ? score.awarded / score.possible : 0;
+        compoundTallies.set(compoundId, tally);
       }
     }
 
-    return [...blueprint.entries()]
+    const rate = (part: number, whole: number) =>
+      whole === 0 ? 0 : Math.round((part / whole) * 1000) / 1000;
+
+    const questions = [...blueprint.entries()]
       .sort((a, b) => a[1].order - b[1].order)
       .map(([questionId, meta]) => {
         const tally = tallies.get(questionId) ?? {
@@ -1037,16 +1178,30 @@ export class AttemptService {
         return {
           questionId,
           order: meta.order,
+          label: meta.label,
+          compoundId: meta.compoundId,
           type: meta.type,
           correctCount: tally.correctCount,
           sampleCount: tally.sampleCount,
-          correctRate:
-            tally.sampleCount === 0
-              ? 0
-              : Math.round((tally.correctCount / tally.sampleCount) * 1000) /
-                1000,
+          correctRate: rate(tally.correctCount, tally.sampleCount),
         };
       });
+    const compounds = [...compoundMeta.entries()]
+      .sort((a, b) => a[1].order - b[1].order)
+      .map(([compoundId, meta]) => {
+        const tally = compoundTallies.get(compoundId) ?? {
+          rateSum: 0,
+          sampleCount: 0,
+        };
+        return {
+          compoundId,
+          label: meta.label,
+          prompt: meta.prompt,
+          sampleCount: tally.sampleCount,
+          scoreRate: rate(tally.rateSum, tally.sampleCount),
+        };
+      });
+    return { questions, compounds };
   }
 
   private currentScoring(): AttemptScoring {
@@ -1135,12 +1290,22 @@ export class AttemptService {
         content: ans.content,
         options: Array.isArray(ans.options) ? (ans.options as string[]) : null,
         essayInputSize: ans.essayInputSize,
+        essayMaxChars: ans.essayMaxChars,
         choiceIndex: ans.choiceIndex,
         tfChoices: tfChoicesOf(ans.type, ans.tfChoices),
         tfLabelStyle: ans.tfLabelStyle,
-        ...blankFieldsOf(ans.type, ans.blankAnswerKey, ans.blankAnswers),
+        ...blankFieldsOf(
+          ans.type,
+          ans.blankAnswerKey,
+          ans.blankAnswers,
+          ans.blankChoices,
+        ),
         orderAnswer:
           ans.type === QuestionType.ordering ? ans.orderAnswer : null,
+        compound:
+          ans.compoundId && ans.compoundPrompt !== null
+            ? { id: ans.compoundId, prompt: ans.compoundPrompt }
+            : null,
         sharedMaterial:
           ans.sharedMaterialId && ans.sharedMaterialContent !== null
             ? {
@@ -1172,6 +1337,10 @@ export class AttemptService {
         base.pointsAwarded = ans.pointsAwarded;
         base.feedback = ans.type === QuestionType.essay ? ans.feedback : null;
         base.explanation = ans.explanation;
+        base.blankExplanations =
+          ans.type === QuestionType.fill_blank
+            ? parseBlankExplanations(ans.blankExplanations)
+            : null;
         base.answerGuide = ans.answerGuide;
       }
       return base;

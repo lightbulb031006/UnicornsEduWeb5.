@@ -547,9 +547,29 @@ export function redactClassForTrainingManagerView<T>(classRecord: T): T {
 }
 
 /**
+ * CSKH xem lớp: như Ban Đào Tạo (ẩn học phí lớp) + ẩn tỷ lệ trợ cấp của Quản
+ * lý lớp (08/12/2026).
+ */
+const CLASS_CUSTOMER_CARE_HIDDEN_FIELDS = [
+  ...CLASS_TRAINING_MANAGER_HIDDEN_FIELDS,
+  'trainingManagerRatePercent',
+] as const;
+
+/** Một dòng danh sách lớp cho CSKH: ẩn học phí lớp, tỷ lệ trợ cấp QLL. */
+export function redactClassListItemForCustomerCareView<T>(classRecord: T): T {
+  if (!classRecord || typeof classRecord !== 'object') {
+    return classRecord;
+  }
+  return omitFields(
+    classRecord as Record<string, unknown>,
+    CLASS_CUSTOMER_CARE_HIDDEN_FIELDS,
+  ) as T;
+}
+
+/**
  * CSKH xem lớp (quyết định 13/11): không thấy học phí lớp; học phí từng học
  * sinh chỉ giữ ở học sinh mình đang chăm sóc. Lương gia sư che riêng bằng
- * `redactOtherTeachersIncome`.
+ * `redactOtherTeachersIncome`. 08/12/2026: ẩn thêm tỷ lệ trợ cấp Quản lý lớp.
  */
 export function redactClassForCustomerCareView<T>(
   classRecord: T,
@@ -561,7 +581,7 @@ export function redactClassForCustomerCareView<T>(
 
   const next = omitFields(
     classRecord as Record<string, unknown>,
-    CLASS_TRAINING_MANAGER_HIDDEN_FIELDS,
+    CLASS_CUSTOMER_CARE_HIDDEN_FIELDS,
   );
 
   if (Array.isArray(next.students)) {
@@ -716,6 +736,7 @@ const OTHER_TEACHER_SESSION_VISIBLE_FIELDS = [
   'hasRetest',
   'retestContent',
   'recordingUrl',
+  'recordingEnabled',
   'createdAt',
   'updatedAt',
   'ordinal',

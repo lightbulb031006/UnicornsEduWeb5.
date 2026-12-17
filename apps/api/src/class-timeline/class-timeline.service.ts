@@ -113,7 +113,11 @@ export class ClassTimelineService {
       null,
     );
     const ordinals = await this.loadOrdinals(rows);
-    return rows.map((row) => this.mapItem(row, null, ordinals));
+    const recordingEnabled =
+      await this.protectedVideos.isSessionRecordingEnabled(classId);
+    return rows.map((row) =>
+      this.mapItem(row, null, ordinals, recordingEnabled),
+    );
   }
 
   async listForStudent(
@@ -156,8 +160,12 @@ export class ClassTimelineService {
     const hasMore = rows.length > take;
     const page = hasMore ? rows.slice(0, take) : rows;
     const ordinals = await this.loadOrdinals(page);
+    const recordingEnabled =
+      await this.protectedVideos.isSessionRecordingEnabled(classId);
     return {
-      items: page.map((row) => this.mapItem(row, studentId, ordinals)),
+      items: page.map((row) =>
+        this.mapItem(row, studentId, ordinals, recordingEnabled),
+      ),
       nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
     };
   }
@@ -181,6 +189,8 @@ export class ClassTimelineService {
     row: TimelineRow,
     studentId: string | null,
     ordinals: Map<string, number>,
+    /** Khoá bật «Ghi hình buổi học» — tắt thì học sinh không thấy recording. */
+    recordingEnabled: boolean,
   ): ClassTimelineItemDto {
     const isStaffAudience = studentId === null;
 
@@ -251,7 +261,8 @@ export class ClassTimelineService {
           retestContent: row.session.retestContent,
           // Học sinh không nhận link YouTube gốc (Video bảo vệ) — xin link qua `…/playback`.
           recordingUrl: isStaffAudience ? row.session.recordingUrl : null,
-          hasRecording: Boolean(row.session.recordingUrl?.trim()),
+          hasRecording:
+            recordingEnabled && Boolean(row.session.recordingUrl?.trim()),
           teacherName,
           myAttendanceStatus: mine?.status ?? null,
           myAttendanceNotes: mine?.notes ?? null,
@@ -367,6 +378,10 @@ export class ClassTimelineService {
     });
     if (!session) {
       throw new NotFoundException('Buổi học không tồn tại');
+    }
+    // Khoá tắt ghi hình: không cấp link, và không để `issuePlayback` tự xếp hàng worker.
+    if (!(await this.protectedVideos.isSessionRecordingEnabled(classId))) {
+      return { state: 'none' };
     }
     return this.protectedVideos.issuePlayback(session.recordingUrl);
   }

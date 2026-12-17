@@ -29,6 +29,7 @@ type SessionAttendanceRecordWithStudent = SessionAttendanceRecord & {
 };
 import { ClassDetail } from "@/dtos/class.dto";
 import { formatCurrency } from "@/lib/class.helpers";
+import { appendLeftClassAttendance } from "@/lib/session-attendance-roster";
 import {
   isNonNegativeMoneyInput,
   moneyInputInitialFromNumber,
@@ -210,6 +211,7 @@ type AttendanceFormItem = {
   review: StudentReviewFormValue;
   tuitionFee: string;
   defaultTuitionFee: number | null;
+  leftClass?: boolean;
 };
 
 function mapSessionAttendanceToFormItems(
@@ -1211,7 +1213,14 @@ export default function SessionHistoryTable({
           };
         });
 
-        setAttendanceItems(merged);
+        // HS đã rời lớp sau buổi này: vẫn phải nằm trong form, nếu không
+        // payload thiếu HS → backend xoá điểm danh + hoàn học phí + giảm trợ cấp.
+        setAttendanceItems(
+          appendLeftClassAttendance(
+            merged,
+            mapSessionAttendanceToFormItems(existingAttendance),
+          ),
+        );
       })
       .catch(() => {
         // Keep seeded session attendance so allowance formula stays accurate.
@@ -2088,9 +2097,11 @@ export default function SessionHistoryTable({
       structured: true,
       students: editReviewStudents,
       profile: lmsProfile,
+      recordingUrl: editRecordingUrl,
     });
   }, [
     lmsProfile,
+    editRecordingUrl,
     editReviewStudents,
     editSessionReviewPayload,
     editDate,
@@ -2189,6 +2200,7 @@ export default function SessionHistoryTable({
               lessonContent: session.lessonContent,
               homework: session.homework,
               tutorial: session.tutorial,
+              recordingUrl: session.recordingUrl,
               attendance: session.attendance,
             },
               lmsProfile,
@@ -2533,6 +2545,7 @@ export default function SessionHistoryTable({
                     lessonContent: session.lessonContent,
                     homework: session.homework,
                     tutorial: session.tutorial,
+                    recordingUrl: session.recordingUrl,
                     attendance: session.attendance,
                   },
                     lmsProfile,
@@ -2776,6 +2789,7 @@ export default function SessionHistoryTable({
                     lessonContent: session.lessonContent,
                     homework: session.homework,
                     tutorial: session.tutorial,
+                    recordingUrl: session.recordingUrl,
                     attendance: session.attendance,
                   },
                     lmsProfile,
@@ -3547,10 +3561,17 @@ export default function SessionHistoryTable({
                         placeholder="https://youtube.com/watch?v=..."
                         className="min-h-11 rounded-lg border border-border-default bg-bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus disabled:opacity-60"
                       />
-                      <ProtectedVideoSyncStatus
-                        savedUrl={editingSession?.recordingUrl}
-                        currentUrl={editRecordingUrl}
-                      />
+                      {/* Khoá tắt «Ghi hình buổi học»: link chỉ lưu ở buổi, không đồng bộ kho video. */}
+                      {editingSession?.recordingEnabled ? (
+                        <ProtectedVideoSyncStatus
+                          savedUrl={editingSession.recordingUrl}
+                          currentUrl={editRecordingUrl}
+                        />
+                      ) : editRecordingUrl.trim() ? (
+                        <p className="text-xs font-normal text-text-muted">
+                          Khoá này không bật ghi hình: link chỉ lưu ở buổi, không lưu vào kho video và học sinh không thấy recording.
+                        </p>
+                      ) : null}
                       {editRecordingUrl && (
                         <div className="mt-2">
                           <YouTubeEmbed

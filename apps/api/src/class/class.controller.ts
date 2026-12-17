@@ -44,6 +44,7 @@ import {
   UpdateClassTeacherCompensationDto,
   UpdateClassTeachersDto,
   UpdateClassTuitionDto,
+  UpdateClassUniojLinkDto,
 } from 'src/dtos/class.dto';
 import {
   CreateClassSurveyDto,
@@ -109,6 +110,15 @@ const CLASS_VIEWER_STAFF_ROLES = [
   StaffRole.training_head,
   StaffRole.accountant_income,
   StaffRole.accountant_expense,
+] as const;
+
+/**
+ * Kết thúc lớp, mở lại lớp (qua basic-info) và Lịch lớp (lịch cố định, lịch
+ * bù, resync Google Calendar): Admin + hai role trưởng, trên mọi lớp.
+ */
+const CLASS_LIFECYCLE_HEAD_ROLES = [
+  StaffRole.training_head,
+  SALE_CS_HEAD_ROLE,
 ] as const;
 
 @Controller('class')
@@ -245,7 +255,7 @@ export class ClassController {
   @ApiOperation({
     summary: 'Cập nhật Thông tin lớp',
     description:
-      'Thông tin lớp (tên, khoá, trạng thái, sĩ số, không điểm danh, hạn xem nội dung) + lương gia sư mặc định của lớp. KHÔNG nhận học phí (#272: dùng PATCH /class/:id/tuition; trường học phí gửi lên bị bỏ qua). Changing allowance_per_session_per_student updates only the class default; per-teacher class_teachers.custom_allowance overrides are not modified. #274: Admin sửa mọi trường; Trưởng ban Đào tạo và Trưởng phòng Sale & CSKH chỉ được gửi name, course_id (môn/loại lớp), max_students — gửi trường khác → 403 liệt kê trường bị từ chối. Kế toán thu/chi bị 403. Response bỏ học phí/lương gia sư theo role người xem.',
+      'Thông tin lớp (tên, khoá, trạng thái, sĩ số, không điểm danh, hạn xem nội dung) + lương gia sư mặc định của lớp. KHÔNG nhận học phí (#272: dùng PATCH /class/:id/tuition; trường học phí gửi lên bị bỏ qua). Changing allowance_per_session_per_student updates only the class default; per-teacher class_teachers.custom_allowance overrides are not modified. #274: Admin sửa mọi trường; Trưởng ban Đào tạo và Trưởng phòng Sale & CSKH chỉ được gửi name, course_id (môn/loại lớp), max_students và status (chỉ để mở lại lớp: ended → running; kết thúc lớp vẫn qua POST /class/:id/end) — gửi trường khác → 403 liệt kê trường bị từ chối. Kế toán thu/chi bị 403. Response bỏ học phí/lương gia sư theo role người xem.',
   })
   @ApiParam({ name: 'id', description: 'Class id' })
   @ApiBody({ type: UpdateClassBasicInfoDto })
@@ -254,7 +264,7 @@ export class ClassController {
   @ApiResponse({
     status: 403,
     description:
-      'Role không được sửa Thông tin lớp, hoặc role trưởng gửi trường ngoài tên/khoá học/sĩ số (#274).',
+      'Role không được sửa Thông tin lớp, hoặc role trưởng gửi trường ngoài tên/khoá học/sĩ số/trạng thái (#274).',
   })
   @ApiResponse({ status: 404, description: 'Class not found.' })
   // #274: Admin + Trưởng ban Đào tạo + Trưởng phòng; giới hạn trường ở service.
@@ -275,6 +285,38 @@ export class ClassController {
       user.roleType,
       req.resolvedStaffRoles ?? [],
     );
+  }
+
+  @Patch(':id/unioj-link')
+  @ApiOperation({
+    summary: 'Cập nhật liên kết OJ của lớp (instance IT)',
+    description:
+      'Chọn cách lớp liên kết với UNIOJ: `role` (lớp basic/adv/1-1: học sinh chính thức được role unistudent, không vào lớp OJ nào), `organization` (lớp PRE-HSG / PRE-VOI / Combo PRE: không gán role, thêm học sinh vào các lớp OJ theo `organization_urls` — Combo PRE nhiều lớp). Không liên kết OJ (THPTQG) đặt ở cấp khoá (`unioj_linked` của khoá); khi khoá tắt thì cài đặt lớp bị bỏ qua. Đổi xong ghi lệnh đồng bộ quyền UNIOJ cho học sinh của lớp (chỉ khi UNIOJ_STUDENT_SYNC_ENABLED bật).',
+  })
+  @ApiParam({ name: 'id', description: 'Class id' })
+  @ApiBody({ type: UpdateClassUniojLinkDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Đã lưu: { id, uniojLinkMode, uniojOrganizationUrls }.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Mode organization mà không có link, có link sai dạng https://oj.uniedu.vn/organization/<số>-<tên>, hoặc quá 10 lớp OJ.',
+  })
+  @ApiResponse({ status: 403, description: 'Role không được sửa lớp.' })
+  @ApiResponse({ status: 404, description: 'Class not found.' })
+  @AllowStaffRolesOnAdminRoutes(StaffRole.training_head, SALE_CS_HEAD_ROLE)
+  async updateClassUniojLink(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', new ParseClassIdPipe()) id: string,
+    @Body() dto: UpdateClassUniojLinkDto,
+  ) {
+    return this.classService.updateClassUniojLink(id, dto, {
+      userId: user.id,
+      userEmail: user.email,
+      roleType: user.roleType,
+    });
   }
 
   @Patch(':id/tuition')
@@ -436,18 +478,29 @@ export class ClassController {
     description:
       'Lịch vừa bị người khác cập nhật (optimistic lock) hoặc đang có request khác xử lý cùng lớp.',
   })
-  // #267: chỉ Admin (không kế thừa danh sách staff role cấp class).
-  @AllowStaffRolesOnAdminRoutes()
+  // Lịch lớp / Kết thúc lớp: Admin + Trưởng ban Đào tạo + Trưởng phòng Sale & CSKH.
+  @AllowStaffRolesOnAdminRoutes(...CLASS_LIFECYCLE_HEAD_ROLES)
   async updateClassSchedule(
     @CurrentUser() user: JwtPayload,
+    @Req() req: RequestWithResolvedAuthContext,
     @Param('id', new ParseClassIdPipe()) id: string,
     @Body() dto: UpdateClassScheduleDto,
   ) {
-    return this.classService.updateClassSchedule(id, dto, {
+    const updated = await this.classService.updateClassSchedule(id, dto, {
       userId: user.id,
       userEmail: user.email,
       roleType: user.roleType,
     });
+    // Service trả `{ class, warnings }` — redact phải chạy trên `class` bên
+    // trong, không phải lớp vỏ, kẻo lộ lương gia sư cho Trưởng.
+    return {
+      ...updated,
+      class: redactAdminClassResponse(
+        updated.class,
+        user.roleType,
+        req.resolvedStaffRoles ?? [],
+      ),
+    };
   }
 
   @Patch(':id/students')
@@ -486,9 +539,9 @@ export class ClassController {
 
   @Post(':id/end')
   @ApiOperation({
-    summary: 'End class operations',
+    summary: 'Kết thúc lớp',
     description:
-      'Set class status to ended, close active roster/teacher assignments, clear fixed schedule, and remove future makeup events.',
+      'Set class status to ended, close active roster/teacher assignments, clear fixed schedule, and remove future makeup events. Admin, Trưởng ban Đào tạo, Trưởng phòng Sale & CSKH; mọi lớp đang chạy. Response bỏ học phí/lương gia sư theo role người xem.',
   })
   @ApiParam({ name: 'id', description: 'Class id' })
   @ApiBody({ type: ClassStatusActionDto, required: false })
@@ -499,22 +552,27 @@ export class ClassController {
   })
   @ApiResponse({
     status: 400,
-    description:
-      'Validation error (class already ended or teacher sessions not fully paid).',
+    description: 'Validation error (class already ended).',
   })
   @ApiResponse({ status: 404, description: 'Class not found.' })
-  // #267: chỉ Admin (không kế thừa danh sách staff role cấp class).
-  @AllowStaffRolesOnAdminRoutes()
+  // Lịch lớp / Kết thúc lớp: Admin + Trưởng ban Đào tạo + Trưởng phòng Sale & CSKH.
+  @AllowStaffRolesOnAdminRoutes(...CLASS_LIFECYCLE_HEAD_ROLES)
   async endClass(
     @CurrentUser() user: JwtPayload,
+    @Req() req: RequestWithResolvedAuthContext,
     @Param('id', new ParseClassIdPipe()) id: string,
     @Body() dto: ClassStatusActionDto,
   ) {
-    return this.classService.endClass(id, dto ?? {}, {
+    const ended = await this.classService.endClass(id, dto ?? {}, {
       userId: user.id,
       userEmail: user.email,
       roleType: user.roleType,
     });
+    return redactAdminClassResponse(
+      ended,
+      user.roleType,
+      req.resolvedStaffRoles ?? [],
+    );
   }
 
   @Post(':id/teachers/:teacherId/stop-teaching')
@@ -642,8 +700,8 @@ export class ClassController {
     description: 'Class schedule resynced to Google Calendar.',
     type: ClassScheduleGoogleCalendarResyncResponseDto,
   })
-  // #267: chỉ Admin (không kế thừa danh sách staff role cấp class).
-  @AllowStaffRolesOnAdminRoutes()
+  // Lịch lớp / Kết thúc lớp: Admin + Trưởng ban Đào tạo + Trưởng phòng Sale & CSKH.
+  @AllowStaffRolesOnAdminRoutes(...CLASS_LIFECYCLE_HEAD_ROLES)
   async resyncClassScheduleGoogleCalendar(
     @Param('id', new ParseClassIdPipe()) id: string,
   ): Promise<ClassScheduleGoogleCalendarResyncResponseDto> {
@@ -663,8 +721,8 @@ export class ClassController {
     description: 'Makeup event resynced to Google Calendar.',
     type: MakeupGoogleCalendarResyncResponseDto,
   })
-  // #267: chỉ Admin (không kế thừa danh sách staff role cấp class).
-  @AllowStaffRolesOnAdminRoutes()
+  // Lịch lớp / Kết thúc lớp: Admin + Trưởng ban Đào tạo + Trưởng phòng Sale & CSKH.
+  @AllowStaffRolesOnAdminRoutes(...CLASS_LIFECYCLE_HEAD_ROLES)
   async resyncClassMakeupGoogleCalendar(
     @CurrentUser() user: JwtPayload,
     @Param('id', new ParseClassIdPipe()) id: string,
@@ -730,7 +788,7 @@ export class ClassController {
   @ApiOperation({
     summary: 'Create class',
     description:
-      'Create a new class record. Class id is auto-generated by backend. Optional student_tuition_per_block stores the class / 30 phút tuition rate as typed; omit or null to derive from student_tuition_per_session. The block field never writes student_tuition_per_session. #274: Admin gửi mọi trường. Trưởng ban Đào tạo: thông tin lớp (name, course_id, max_students) + gia sư (teacher_ids/teachers) + Quản lý lớp (training_manager_staff_id) + lương gia sư (allowance_per_session_per_student, max_allowance_per_session, scale_amount, trợ cấp riêng/scale riêng/% vận hành từng gia sư); không học phí, không học sinh, không tự gán mình làm gia sư. Trưởng phòng Sale & CSKH: thông tin lớp + học phí (tuỳ chọn) + student_ids. Mang cả hai role → hợp hai tập trường. schedule, pricing_mode, no_attendance và status khác running chỉ Admin. Gửi trường ngoài quyền → 403 liệt kê trường bị từ chối. Response bỏ học phí/lương gia sư theo role người xem.',
+      'Create a new class record. Class id is auto-generated by backend. Optional student_tuition_per_block stores the class / 30 phút tuition rate as typed; omit or null to derive from student_tuition_per_session. The block field never writes student_tuition_per_session. #274: Admin gửi mọi trường. Trưởng ban Đào tạo: thông tin lớp (name, course_id, max_students) + gia sư (teacher_ids/teachers) + Quản lý lớp (training_manager_staff_id + training_manager_rate_percent bắt buộc > 0, không tự đặt % cho mình) + lương gia sư (allowance_per_session_per_student, max_allowance_per_session, scale_amount, trợ cấp riêng/scale riêng/% vận hành từng gia sư); không học phí, không học sinh, không tự gán mình làm gia sư. Trưởng phòng Sale & CSKH: thông tin lớp + học phí (tuỳ chọn) + student_ids. Mang cả hai role → hợp hai tập trường. schedule, pricing_mode, no_attendance và status khác running chỉ Admin. Gửi trường ngoài quyền → 403 liệt kê trường bị từ chối. Response bỏ học phí/lương gia sư theo role người xem.',
   })
   @ApiBody({ type: CreateClassDto, description: 'Class create payload' })
   @ApiResponse({ status: 201, description: 'Class created.' })
@@ -806,8 +864,8 @@ export class ClassController {
       },
     },
   })
-  // #267: chỉ Admin (không kế thừa danh sách staff role cấp class).
-  @AllowStaffRolesOnAdminRoutes()
+  // Lịch lớp / Kết thúc lớp: Admin + Trưởng ban Đào tạo + Trưởng phòng Sale & CSKH.
+  @AllowStaffRolesOnAdminRoutes(...CLASS_LIFECYCLE_HEAD_ROLES)
   async createMakeupEventByClassId(
     @CurrentUser() user: JwtPayload,
     @Param('id', new ParseClassIdPipe()) id: string,
@@ -894,8 +952,8 @@ export class ClassController {
       },
     },
   })
-  // #267: chỉ Admin (không kế thừa danh sách staff role cấp class).
-  @AllowStaffRolesOnAdminRoutes()
+  // Lịch lớp / Kết thúc lớp: Admin + Trưởng ban Đào tạo + Trưởng phòng Sale & CSKH.
+  @AllowStaffRolesOnAdminRoutes(...CLASS_LIFECYCLE_HEAD_ROLES)
   async updateMakeupEventByClassId(
     @CurrentUser() user: JwtPayload,
     @Param('id', new ParseClassIdPipe()) id: string,
@@ -975,8 +1033,8 @@ export class ClassController {
       },
     },
   })
-  // #267: chỉ Admin (không kế thừa danh sách staff role cấp class).
-  @AllowStaffRolesOnAdminRoutes()
+  // Lịch lớp / Kết thúc lớp: Admin + Trưởng ban Đào tạo + Trưởng phòng Sale & CSKH.
+  @AllowStaffRolesOnAdminRoutes(...CLASS_LIFECYCLE_HEAD_ROLES)
   async deleteMakeupEventByClassId(
     @CurrentUser() user: JwtPayload,
     @Param('id', new ParseClassIdPipe()) id: string,

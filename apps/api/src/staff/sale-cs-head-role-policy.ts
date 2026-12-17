@@ -75,6 +75,14 @@ export function canSaleCsHeadEditAchievements(
   return canSaleCsHeadEditProfile(target);
 }
 
+/**
+ * Có được thêm/sửa/xoá thưởng/phạt (chờ thanh toán) của target không — cùng
+ * phạm vi «dưới cấp» với sửa hồ sơ chuyên môn.
+ */
+export function canSaleCsHeadManageBonuses(target: SaleCsHeadTarget): boolean {
+  return canSaleCsHeadEditProfile(target);
+}
+
 function assertNotSelfOrProtected(target: SaleCsHeadTarget, action: string) {
   if (target.actorStaffId === target.targetStaffId) {
     throw new ForbiddenException(`Không thể tự ${action} của chính mình.`);
@@ -171,6 +179,18 @@ export function assertSaleCsHeadCanEditAchievements(
   if (!isSaleCsTeamMember(target.targetRoles)) {
     throw new ForbiddenException(
       'Chỉ được sửa thành tích của thành viên đội Sale & CSKH.',
+    );
+  }
+}
+
+/** Thêm/sửa/xoá thưởng/phạt: thành viên đội, không phải mình / Admin / trưởng. */
+export function assertSaleCsHeadCanManageBonuses(
+  target: SaleCsHeadTarget,
+): void {
+  assertNotSelfOrProtected(target, 'chỉnh thưởng');
+  if (!isSaleCsTeamMember(target.targetRoles)) {
+    throw new ForbiddenException(
+      'Chỉ được chỉnh thưởng của thành viên đội Sale & CSKH.',
     );
   }
 }

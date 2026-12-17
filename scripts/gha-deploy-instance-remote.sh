@@ -57,6 +57,14 @@ fi
 
 cd "${DEPLOY_DIR}"
 
+# Không cho 2 lượt deploy LMS chạy chồng (vd lượt CI bị huỷ nhưng script trên VPS vẫn chạy).
+DEPLOY_LOCK_FILE="${DEPLOY_LOCK_FILE:-/tmp/unicorns-lms-deploy.lock}"
+exec 9>"${DEPLOY_LOCK_FILE}"
+if ! flock -w "${DEPLOY_LOCK_WAIT_SECONDS:-1800}" 9; then
+  echo "Another LMS deploy still holds ${DEPLOY_LOCK_FILE} — abort."
+  exit 1
+fi
+
 git fetch --prune origin main
 git checkout main
 git pull --ff-only origin main
@@ -70,7 +78,18 @@ if [ -z "${GHCR_USERNAME:-}" ]; then
   exit 1
 fi
 
-printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
+# Thư mục credential Docker riêng cho LMS: các deploy khác trên cùng VPS (vd landing
+# ghcr.io/hanguy21) dùng /root/.docker/config.json và có thể `docker logout ghcr.io`
+# giữa lúc LMS đang pull → `unauthorized`. Tách DOCKER_CONFIG để không bị xoá login.
+export DOCKER_CONFIG="${LMS_DOCKER_CONFIG:-${HOME}/.docker-unicorns-lms}"
+mkdir -p "${DOCKER_CONFIG}"
+chmod 700 "${DOCKER_CONFIG}"
+
+ghcr_login() {
+  printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
+}
+
+ghcr_login
 
 compose() {
   export COMPOSE_PROJECT_NAME NGINX_PUBLISH
@@ -103,17 +122,6 @@ stop_docker_containers_on_port() {
   done < <(docker ps -q --filter "publish=${port}" 2>/dev/null || true)
 }
 
-migrate_it_from_legacy_compose() {
-  if [ "${INSTANCE_ID}" != "math" ]; then
-    return 0
-  fi
-  local legacy
-  for legacy in "${LEGACY_IT_COMPOSE_PROJECTS[@]}"; do
-    stop_legacy_compose_project "${legacy}"
-  done
-  stop_docker_containers_on_port 80
-}
-
 prepare_nginx_host_port() {
   echo "Preparing host port ${NGINX_LOOPBACK_PORT} for nginx (${COMPOSE_PROJECT_NAME})..."
   if [ "${INSTANCE_ID}" = "math" ]; then
@@ -140,7 +148,7 @@ docker_prune_unused() {
   docker_disk_report
 }
 
-docker_prune_unused
+docker_disk_report
 
 compose_pull_service_with_retry() {
   local service="$1"
@@ -156,9 +164,11 @@ compose_pull_service_with_retry() {
       return 1
     fi
     local wait=$((attempt * 15))
-    echo "docker compose pull ${service} failed (attempt ${attempt}/${max}), pruning and retrying in ${wait}s..."
-    docker_prune_unused
+    # Không prune giữa các lần thử: prune lúc có pull khác đang chạy trên cùng Docker
+    # gây `lease does not exist`. Login lại phòng credential bị xoá.
+    echo "docker compose pull ${service} failed (attempt ${attempt}/${max}), re-login and retrying in ${wait}s..."
     sleep "$wait"
+    ghcr_login || true
     attempt=$((attempt + 1))
   done
 }
@@ -218,7 +228,11 @@ wait_for_container_running() {
   exit 1
 }
 
+# Pull đủ image TRƯỚC khi dừng/tạo lại container nào: pull lỗi thì instance vẫn chạy
+# bản cũ, không mất nginx (sự cố 30/11/2026: nginx IT bị dừng rồi pull kẹt → 502).
 compose_pull_service_with_retry api
+compose_pull_service_with_retry web
+compose_pull_service_with_retry nginx
 
 if [ "${INSTANCE_ID}" = "math" ]; then
   echo "Backing up Math database and rehearsing migrations before rollout..."
@@ -243,14 +257,10 @@ compose run --rm --no-deps -T api \
 
 compose up -d --no-deps --force-recreate api
 wait_for_http api http://127.0.0.1:4000/
-docker_prune_unused
 
-compose_pull_service_with_retry web
 compose up -d --no-deps --force-recreate web
 wait_for_http web http://127.0.0.1:3000/api/healthcheck
-docker_prune_unused
 
-compose_pull_service_with_retry nginx
 prepare_nginx_host_port
 compose up -d --no-deps --force-recreate --remove-orphans nginx
 wait_for_container_running nginx

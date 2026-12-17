@@ -1,0 +1,34 @@
+/// Lệnh đồng bộ quyền học sinh gửi sang Moodle THPTQG (`PUT /partner-students/<external_id>/access/`).
+/// Outbox riêng, tách khỏi `unioj_student_sync_events` (ADR 2026-12-13-moodle-student-sync-separate-outbox).
+/// Ghi cùng transaction với thay đổi trên LMS, cron gửi và retry tới khi Moodle nhận.
+/// Không FK tới `student_info`: hồ sơ bị xoá vẫn phải gửi lệnh treo ghi danh.
+model MoodleStudentSyncEvent {
+  /// ULID, gửi sang Moodle làm `event_id`; giữ nguyên qua mọi lần retry.
+  id            String                  @id @db.VarChar(26)
+  /// Mã học sinh LMS `UNIST-…` (`external_id` bên Moodle).
+  externalId    String                  @map("external_id") @db.VarChar(32)
+  /// `access_changed` | `student_inactive` | `student_reactivated` | `student_deleted`.
+  reason        String                  @db.VarChar(32)
+  /// Ảnh chụp quyền `{ course_ids, leave_all_courses }` tại `occurred_at`.
+  payload       Json
+  occurredAt    DateTime                @map("occurred_at") @db.Timestamptz(6)
+  status        MoodleStudentSyncStatus @default(pending)
+  attempts      Int                     @default(0)
+  lastError     String?                 @map("last_error") @db.VarChar(500)
+  nextAttemptAt DateTime                @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  /// Thời điểm Moodle nhận (2xx, kể cả `ignored: true`).
+  sentAt        DateTime?               @map("sent_at") @db.Timestamptz(6)
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, nextAttemptAt])
+  @@index([externalId, createdAt])
+  @@map("moodle_student_sync_events")
+}
+
+/// `pending` = chờ gửi / retry; `done` = Moodle đã nhận (hoặc bị lệnh mới thay); `failed` = lỗi không retry (4xx).
+enum MoodleStudentSyncStatus {
+  pending
+  done
+  failed
+}

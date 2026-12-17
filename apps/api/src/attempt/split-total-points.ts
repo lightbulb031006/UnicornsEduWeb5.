@@ -48,3 +48,20 @@ export function splitTotalPointsByWeight(
   }
   return parts;
 }
+
+/**
+ * Điểm từng câu của tiết JP có tổng điểm gia sư đặt (`lessons.total_points`,
+ * ADR 2026-12-11-jp-custom-lesson-points), đơn vị 1/100 điểm, thẳng hàng `scores`.
+ * Σ score = total (đã khớp lúc lưu) → giữ nguyên từng điểm. Lệch (thêm/gỡ câu
+ * sau khi đặt điểm) → co giãn theo tỉ lệ score để tổng bài vẫn đúng `total`;
+ * mọi score 0/null → chia đều.
+ */
+export function customLessonPoints(
+  total: number,
+  scores: (number | null | undefined)[],
+): number[] {
+  return splitTotalPointsByWeight(
+    total,
+    scores.map((s) => (s != null && s > 0 ? s : 0)),
+  );
+}

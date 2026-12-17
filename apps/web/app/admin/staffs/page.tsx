@@ -7,8 +7,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import { getFullProfile } from "@/lib/apis/auth.api";
 import * as staffApi from "@/lib/apis/staff.api";
-import { ROLE_LABELS } from "@/lib/staff.constants";
+import { ROLE_LABELS, STAFF_CREATOR_HEAD_ROLES } from "@/lib/staff.constants";
 import { StaffListTableSkeleton } from "@/components/admin/staff";
+import HeadCreateStaffButton from "@/components/staff/HeadCreateStaffButton";
 import StaffListAvatar from "@/components/admin/staff/StaffListAvatar";
 import StaffListPagination from "@/components/admin/staff/StaffListPagination";
 import StaffAchievementsDialog, {
@@ -85,8 +86,19 @@ function AdminStaffPageContent() {
     retry: false,
     staleTime: 60_000,
   });
-  const { isAccountant } = resolveAdminShellAccess(fullProfile);
+  const { isAccountant, isAdmin } = resolveAdminShellAccess(fullProfile);
   const canDeleteStaff = !isAccountant;
+  /**
+   * 28/11: người vừa Kế toán chi vừa là role trưởng được `/staff/staffs` cho
+   * vào trang này (ưu tiên hơn danh sách Ban Đào tạo / Sale & CSKH / Ban
+   * Chuyên môn) nên phải có «Tạo nhân sự» ở đây — khớp `STAFF_CREATOR_HEAD_ROLES`
+   * của `POST /users/staff`.
+   */
+  const canCreateStaff =
+    isAdmin ||
+    (fullProfile?.staffInfo?.roles ?? []).some((role) =>
+      STAFF_CREATOR_HEAD_ROLES.includes(role),
+    );
 
   useEffect(() => {
     setSearchInput(search);
@@ -317,6 +329,9 @@ function AdminStaffPageContent() {
                   Quản lý đội ngũ, theo dõi vai trò và lớp phụ trách tập trung.
                 </p>
               </div>
+              {canCreateStaff ? (
+                <HeadCreateStaffButton invalidateQueryKeys={[["staff", "list"]]} />
+              ) : null}
 
             </div>
 

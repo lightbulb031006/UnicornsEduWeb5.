@@ -15,7 +15,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { StaffRole, UserRole } from 'generated/enums';
+import { UserRole } from 'generated/enums';
 import { AllowStaffRolesOnAdminRoutes } from 'src/auth/decorators/allow-staff-roles-on-admin.decorator';
 import {
   CurrentUser,
@@ -30,6 +30,7 @@ import {
   ClassModuleResponseDto,
 } from 'src/dtos/course-content.dto';
 import { ClassCourseModuleService } from './class-course-module.service';
+import { CLASS_CONTENT_STAFF_ROLES } from './course-tree-roles';
 
 @Controller('class/:classId/modules')
 @ApiTags('class-modules')
@@ -39,7 +40,7 @@ export class ClassCourseModuleController {
 
   @Get()
   @Roles(UserRole.admin)
-  @AllowStaffRolesOnAdminRoutes(StaffRole.teacher)
+  @AllowStaffRolesOnAdminRoutes(...CLASS_CONTENT_STAFF_ROLES)
   @ApiOperation({
     summary:
       'Danh sách chuyên đề của khoá, đánh dấu chuyên đề lớp đã thêm và số tiết lý thuyết/thực hành.',
@@ -60,7 +61,7 @@ export class ClassCourseModuleController {
 
   @Post()
   @Roles(UserRole.admin)
-  @AllowStaffRolesOnAdminRoutes(StaffRole.teacher)
+  @AllowStaffRolesOnAdminRoutes(...CLASS_CONTENT_STAFF_ROLES)
   @ApiOperation({
     summary:
       'Thêm cả chuyên đề vào lớp (chốt một lần): chép mọi tiết lý thuyết + thực hành đang có còn thiếu (tiết thực hành thành lần giao, mở bài lúc thêm, hạn = hạn xem nội dung của lớp), hiện lại item bị ẩn do lần gỡ trước (item gia sư tự ẩn giữ nguyên). Chuyên đề mới vào lớp lên đầu nhóm; lớp đã có nhóm thì giữ vị trí. Tiết khoá thêm về sau không tự vào lớp.',
@@ -93,7 +94,7 @@ export class ClassCourseModuleController {
 
   @Put('order')
   @Roles(UserRole.admin)
-  @AllowStaffRolesOnAdminRoutes(StaffRole.teacher)
+  @AllowStaffRolesOnAdminRoutes(...CLASS_CONTENT_STAFF_ROLES)
   @ApiOperation({
     summary:
       'Sắp lại thứ tự nhóm chuyên đề của lớp (học sinh thấy cùng thứ tự). Không đổi thứ tự chuyên đề cấp khoá.',
@@ -123,7 +124,7 @@ export class ClassCourseModuleController {
 
   @Get(':moduleId/removal-impact')
   @Roles(UserRole.admin)
-  @AllowStaffRolesOnAdminRoutes(StaffRole.teacher)
+  @AllowStaffRolesOnAdminRoutes(...CLASS_CONTENT_STAFF_ROLES)
   @ApiOperation({
     summary:
       'Ảnh hưởng nếu gỡ chuyên đề: số câu tự luận chưa chấm và số học sinh đang làm dở lần giao của chuyên đề.',
@@ -145,7 +146,7 @@ export class ClassCourseModuleController {
 
   @Delete(':moduleId')
   @Roles(UserRole.admin)
-  @AllowStaffRolesOnAdminRoutes(StaffRole.teacher)
+  @AllowStaffRolesOnAdminRoutes(...CLASS_CONTENT_STAFF_ROLES)
   @ApiOperation({
     summary:
       'Gỡ chuyên đề khỏi lớp: mọi tiết của chuyên đề (kể cả tiết đang Ẩn) biến mất ở mọi phía. Bài làm, điểm, lượt xem giữ nguyên; thêm lại chuyên đề thì hiện lại, tiết từng Ẩn vẫn ẩn.',

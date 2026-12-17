@@ -1131,6 +1131,7 @@ describe('LessonService', () => {
         status: LessonTaskStatus.pending,
         priority: LessonTaskPriority.medium,
         dueDate: new Date('2026-03-24T00:00:00.000Z'),
+        reportMilestoneDate: new Date('2026-03-24T00:00:00.000Z'),
       },
     });
     expect(mockPrisma.staffLessonTask.createMany).not.toHaveBeenCalled();
@@ -1185,6 +1186,7 @@ describe('LessonService', () => {
         status: LessonTaskStatus.pending,
         priority: LessonTaskPriority.medium,
         dueDate: null,
+        reportMilestoneDate: null,
       },
     });
     expect(mockPrisma.staffLessonTask.createMany).toHaveBeenCalledWith({

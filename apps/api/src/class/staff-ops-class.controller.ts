@@ -338,7 +338,7 @@ export class StaffOpsClassController {
     description:
       'Admin, Trưởng ban Đào tạo (mọi lớp — #277) hoặc Quản lý lớp (lớp mình) chỉnh trợ cấp/hs, trần trợ cấp, scale mặc định của lớp và trợ cấp/scale/% vận hành của gia sư đã có trong lớp. ' +
       'Không nhận học phí, % trợ cấp quản lý lớp (chỉ Admin, qua PATCH /class/:id/training-manager) hay thông tin lớp khác. ' +
-      '#276/#277: Quản lý lớp và Trưởng ban Đào tạo không được sửa phần lương của chính mình (403): dòng của mình, và khi đang dạy lớp thì cả trợ cấp tối đa, trợ cấp mỗi học sinh / scale mặc định mà dòng của mình đang kế thừa. ' +
+      'Quản lý lớp và Trưởng ban Đào tạo sửa được cả dòng lương của chính mình và mức mặc định lớp mình đang kế thừa (đã bỏ luật khoá #276/#277 — 13/12/2026). ' +
       'Chỉ áp dụng cho buổi tạo sau khi lưu.',
   })
   @ApiParam({ name: 'id', description: 'Class id' })
@@ -347,8 +347,7 @@ export class StaffOpsClassController {
   @ApiResponse({ status: 400, description: 'Validation error.' })
   @ApiResponse({
     status: 403,
-    description:
-      'Không phải Admin / Trưởng ban Đào tạo / Quản lý lớp của lớp, hoặc chạm phần lương của chính mình (#276/#277).',
+    description: 'Không phải Admin / Trưởng ban Đào tạo / Quản lý lớp của lớp.',
   })
   @ApiResponse({ status: 404, description: 'Class not found.' })
   async updateClassTeacherPay(
@@ -356,13 +355,13 @@ export class StaffOpsClassController {
     @Param('id', new ParseClassIdPipe()) id: string,
     @Body() dto: UpdateClassTeacherPayDto,
   ) {
-    const scope =
-      await this.staffOperationsAccess.resolveClassTeacherManagerScope(
-        user.id,
-        user.roleType,
-        id,
-      );
-    await this.classService.updateClassTeacherPay(id, dto, scope, {
+    // Chỉ kiểm quyền theo lớp (403 nếu không phải Admin / Trưởng ban / Quản lý lớp).
+    await this.staffOperationsAccess.resolveClassTeacherManagerScope(
+      user.id,
+      user.roleType,
+      id,
+    );
+    await this.classService.updateClassTeacherPay(id, dto, {
       userId: user.id,
       userEmail: user.email,
       roleType: user.roleType,

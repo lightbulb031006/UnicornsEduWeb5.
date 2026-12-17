@@ -86,8 +86,10 @@ export interface TrainingHeadTutorPermissionsDto {
   canLockAccount: boolean;
   /** Xem và tạo lại link Meet. */
   canManageMeetLink: boolean;
-  /** Xem thưởng (chỉ đọc). */
+  /** Xem thưởng. */
   canViewBonuses: boolean;
+  /** Thêm/sửa/xoá thưởng/phạt chờ thanh toán. */
+  canManageBonuses: boolean;
   /** Đổi tên đăng nhập (16/11) — cùng điều kiện khoá tài khoản, cần có tài khoản. */
   canEditAccountHandle: boolean;
 }

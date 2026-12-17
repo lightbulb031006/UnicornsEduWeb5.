@@ -391,7 +391,7 @@ Khi bật, runner GitHub Actions gia nhập tailnet bằng action chính thức 
 
 ### Lỗi `no space left on device` khi `docker compose pull`
 
-Thường do `/var/lib/containerd` hoặc `/var/lib/docker` không còn đủ dung lượng để giữ đồng thời layer image cũ và image mới khi pull/giải nén. Script deploy hiện prune stopped containers + dangling images + build cache (`docker container/image/builder prune -f`, **không** dùng `-a` để tránh xoá nhầm image `:latest` vừa pull nhưng chưa có container) trước pull, pull từng service (`api` → migrate/up/wait/prune → `web` → wait/prune → `nginx`) và in `docker system df` + `df -h` khi pull fail. Nếu vẫn thiếu dung lượng, xử lý trên VPS:
+Thường do `/var/lib/containerd` hoặc `/var/lib/docker` không còn đủ dung lượng để giữ đồng thời layer image cũ và image mới khi pull/giải nén. Script deploy từ bản đồng bộ 17/12 pull đủ `api`, `web`, `nginx` trước preflight/migrate/recreate để lỗi pull không dừng web đang chạy. Retry chỉ đăng nhập GHCR lại, không prune giữa các lượt pull; script prune stopped containers + dangling images + build cache một lần sau healthcheck (`docker container/image/builder prune -f`, **không** dùng `-a`). Script in `docker system df` + `df -h` khi pull fail. Nếu vẫn thiếu dung lượng, kiểm tra và dọn cache trên VPS trước khi thử lại:
 
 ```bash
 docker system df

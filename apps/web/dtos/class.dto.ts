@@ -5,6 +5,46 @@ export type ClassStatus = "running" | "ended";
 
 export type ClassPricingMode = "per_session" | "per_block" | "one_time";
 
+/**
+ * Liên kết OJ của lớp (instance IT, quy trình 07/12):
+ * - `role`: lớp basic/adv/1-1 — học sinh chính thức có role unistudent, không vào lớp OJ nào.
+ * - `organization`: lớp PRE-HSG / PRE-VOI / Combo PRE — không role, thêm vào lớp OJ theo link.
+ * Không liên kết OJ (THPTQG) đặt ở cấp khoá: `Course.uniojLinked = false`.
+ */
+export type ClassUniojLinkMode = "role" | "organization";
+
+export const CLASS_UNIOJ_LINK_MODE_LABELS: Record<ClassUniojLinkMode, string> = {
+    role: "Role unistudent (basic / adv / 1-1)",
+    organization: "Lớp trên OJ (PRE-HSG / PRE-VOI / Combo PRE)",
+};
+
+export const CLASS_UNIOJ_LINK_MODE_OPTIONS: Array<{
+    value: ClassUniojLinkMode;
+    label: string;
+}> = (["role", "organization"] as const).map((value) => ({
+    value,
+    label: CLASS_UNIOJ_LINK_MODE_LABELS[value],
+}));
+
+/** Tối đa số lớp OJ cho một lớp LMS (cùng `UNIOJ_MAX_ORGANIZATIONS_PER_CLASS` ở backend). */
+export const UNIOJ_MAX_ORGANIZATIONS_PER_CLASS = 10;
+
+/** Payload for PATCH /class/:id/unioj-link. */
+export interface UpdateClassUniojLinkPayload {
+    mode: ClassUniojLinkMode;
+    /**
+     * `mode = organization`: ≥ 1 link (Combo PRE = nhiều lớp OJ), dạng
+     * https://oj.uniedu.vn/organization/<số>-<tên>. Mode khác: gửi null/[].
+     */
+    organization_urls?: string[] | null;
+}
+
+export interface UpdateClassUniojLinkResponse {
+    id: string;
+    uniojLinkMode: ClassUniojLinkMode;
+    uniojOrganizationUrls: string[];
+}
+
 /** Khoá học — chương trình học độc lập có nội dung học thuật riêng. */
 export interface Course {
     id: string;
@@ -15,6 +55,21 @@ export interface Course {
     isActive: boolean;
     /** Khoá bán một lần: mọi lớp của khoá trừ cả gói ở buổi học đầu. */
     isOneTime: boolean;
+    /**
+     * Ghi hình buổi học: bật thì link YouTube recording của buổi được gửi worker lưu
+     * Video bảo vệ (R2) và học sinh xem được. Tắt thì link chỉ lưu ở buổi.
+     */
+    recordSessions: boolean;
+    /**
+     * Instance IT — Liên kết OJ của khoá (mặc định true). false (vd THPTQG): mọi lớp của
+     * khoá không gán role unistudent, không thêm vào lớp OJ.
+     */
+    uniojLinked?: boolean;
+    /**
+     * Instance IT — Liên kết Moodle của khoá: link khoá Moodle THPTQG (`…/course/view.php?id=N`).
+     * Mọi lớp của khoá dùng chung. Rỗng = không cấp quyền Moodle nào.
+     */
+    moodleCourseUrls?: string[];
     createdAt?: string;
     updatedAt?: string;
     /**
@@ -82,6 +137,9 @@ export interface CreateCoursePayload {
     default_duration_days?: number | null;
     sort_order?: number;
     is_one_time?: boolean;
+    record_sessions?: boolean;
+    /** Liên kết OJ của khoá (IT). Chỉ admin/trợ lí đổi được. */
+    unioj_linked?: boolean;
 }
 
 export interface UpdateCoursePayload {
@@ -90,6 +148,14 @@ export interface UpdateCoursePayload {
     sort_order?: number;
     is_active?: boolean;
     is_one_time?: boolean;
+    record_sessions?: boolean;
+    /** Liên kết OJ của khoá (IT). Chỉ admin/trợ lí đổi được. */
+    unioj_linked?: boolean;
+    /**
+     * Liên kết Moodle của khoá (IT, tối đa 20 link). Chỉ Admin; công tắc Moodle tắt → 400.
+     * Gửi danh sách đầy đủ (thay thế), `[]` = bỏ hết.
+     */
+    moodle_course_urls?: string[];
 }
 
 export interface AssignCourseLessonPlanMembersPayload {
@@ -207,6 +273,10 @@ export interface ClassDetail extends ClassListItem {
     trainingManagerStaffId?: string | null;
     trainingManagerRatePercent?: number | null;
     trainingManager?: ClassTrainingManagerRef | null;
+    /** Instance IT: cách lớp liên kết UNIOJ (mặc định `role`). */
+    uniojLinkMode?: ClassUniojLinkMode;
+    /** Các link lớp OJ khi `uniojLinkMode = organization` (Combo PRE = nhiều lớp). */
+    uniojOrganizationUrls?: string[];
 }
 
 export interface CreateClassPayload {
@@ -229,6 +299,8 @@ export interface CreateClassPayload {
     student_ids?: string[];
     /** #274: Quản lý lớp giao ngay khi tạo lớp (Admin / Trưởng ban Đào tạo). */
     training_manager_staff_id?: string;
+    /** #276: % trợ cấp quản lý lớp (0–100) đặt khi tạo lớp — chỉ Admin. */
+    training_manager_rate_percent?: number;
 }
 
 export interface UpdateClassPayload {

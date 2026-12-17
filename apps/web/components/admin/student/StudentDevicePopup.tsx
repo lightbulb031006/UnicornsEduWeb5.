@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { UserDevice } from "@/dtos/device.dto";
 import * as deviceApi from "@/lib/apis/device.api";
 import { cn } from "@/lib/utils";
@@ -81,6 +82,7 @@ export default function StudentDevicePopup({
   studentName,
 }: Props) {
   const queryClient = useQueryClient();
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const {
     data: devices,
@@ -109,6 +111,7 @@ export default function StudentDevicePopup({
 
   return (
     <ResponsiveDialog onBackdropClick={onClose} labelledBy="device-popup-title">
+      {confirmDialog}
       <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
         <div>
           <h2
@@ -206,14 +209,15 @@ export default function StudentDevicePopup({
                   {device.isActive && (
                     <button
                       type="button"
-                      onClick={() => {
-                        // TODO(#11): thay window.confirm bằng dialog xác nhận dùng chung khi ticket #11 merge.
+                      onClick={async () => {
                         const label = getDeviceLabel(device.deviceInfo);
-                        if (
-                          !window.confirm(
-                            `Buộc đăng xuất thiết bị "${label}"? Học sinh sẽ phải đăng nhập lại.`,
-                          )
-                        ) {
+                        const ok = await confirm({
+                          title: "Buộc đăng xuất thiết bị?",
+                          description: `Thiết bị "${label}" sẽ bị đăng xuất. Học sinh sẽ phải đăng nhập lại.`,
+                          confirmLabel: "Buộc đăng xuất",
+                          variant: "destructive",
+                        });
+                        if (!ok) {
                           return;
                         }
                         forceLogoutMutation.mutate(device.id);

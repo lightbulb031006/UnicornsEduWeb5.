@@ -49,6 +49,7 @@ model StaffInfo {
   managedCustomerCareStaff               StaffInfo[]                             @relation("SaleCsHeadManagesCustomerCare")
   user                                   User?                                   @relation(fields: [userId], references: [id])
   staffLessonTasks                       StaffLessonTask[]
+  lessonTaskProgressReports              LessonTaskProgressReport[]
   monthlyStats                           StaffMonthlyStat[]
   lessonPlanHeadCommissions              LessonPlanHeadCommission[]
   achievements                           StaffAchievement[]
@@ -83,6 +84,17 @@ model StudentInfo {
   dropOutDate               DateTime?                         @map("drop_out_date") @db.Date
   /// Lý do nghỉ học, bắt buộc khi chuyển sang nghỉ; giữ lại khi học sinh học lại.
   dropOutReason             String?                           @map("drop_out_reason") @db.VarChar(500)
+  /// Username tài khoản UNIOJ (chỉ instance IT): bằng account handle LMS lúc tạo tài khoản, sau đó cố định.
+  /// null = chưa có tài khoản UNIOJ (instance khác, học sinh tạo trước khi bật đồng bộ, hoặc chưa có tài khoản LMS).
+  uniojUsername             String?                           @map("unioj_username") @db.VarChar(50)
+  /// Username Tài khoản Moodle THPTQG (chỉ instance IT), Moodle trả về (chữ thường). null = chưa có
+  /// (không chọn tạo lúc tạo tài khoản, chưa tạo sau, chưa ghép). Có giá trị = được gửi lệnh quyền Moodle.
+  moodleUsername            String?                           @map("moodle_username") @db.VarChar(50)
+  /// `external_id` gửi UNIOJ cho hồ sơ này. null = dùng mã hồ sơ (`id`). Chỉ khác `id` sau khi
+  /// vận hành đổi tài khoản UNIOJ đã ghép (UNIOJ không gỡ ghép được nên phải dùng mã mới).
+  uniojExternalId           String?                           @unique @map("unioj_external_id") @db.VarChar(32)
+  /// Giai đoạn học: Học sinh test / Học thử / Học chính thức. Học sinh cũ mặc định chính thức.
+  learningStage             StudentLearningStage              @default(official) @map("learning_stage")
   createdAt                 DateTime                          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(6)
   userId                    String?                           @unique @map("user_id")

@@ -122,7 +122,7 @@ function AdminStudentsPageContent() {
     retry: false,
     staleTime: 60_000,
   });
-  const { canCreateWalletQr, canDeleteStudent, canCreateStudent } =
+  const { canCreateWalletQr, canDeleteStudent, canCreateStudent, createStudentVariant } =
     resolveStudentAdminCapabilities(fullProfile, routeBase);
   const [createStudentOpen, setCreateStudentOpen] = useState(false);
 
@@ -922,7 +922,7 @@ function AdminStudentsPageContent() {
       )}
       {createStudentOpen ? (
         <CreateCustomerCareStudentPopup
-          variant="saleCsHead"
+          variant={createStudentVariant}
           onClose={() => setCreateStudentOpen(false)}
         />
       ) : null}

@@ -1,0 +1,69 @@
+# Đồng bộ Tin vào Toán ngày 17/12/2026
+
+## Phạm vi và trạng thái
+
+- Nguồn Tin: `upstream/main` tại `3a7f296aa62fa8c6cf2d3b8ab0f8be2267453f98`.
+- 37 commit mới sau mốc đồng bộ `e3adf5ad`; upstream thay đổi 423 file.
+- Tip Toán trước gộp: `8170fb42569a3f5ec380613b4bb1c9e16df1d41d`, trùng `origin/main` khi fetch.
+- Nhánh sao lưu: `codex/backup-math-before-sync-20261217-8170fb42`. Working tree sạch trước merge; không cần stash mới, các stash cũ được giữ nguyên.
+- Chỉ đồng bộ mã nguồn local. Chưa push, deploy, truy cập/sửa dữ liệu production hoặc chạy migration trên database Toán.
+
+## Thay đổi nhận từ Tin
+
+- Ngân hàng câu hỏi chia tab, cuộn tải thêm; editor hỗ trợ gạch chân/màu chữ và phương án rich text.
+- Giữ học sinh đã rời lớp trong điểm danh khi sửa buổi cũ; bổ sung luồng buổi bù khi lệch lịch và sửa lịch bù đã qua chưa dạy.
+- Quản lý lớp quản lý Chuyên đề của lớp mình; hai role trưởng quản lý kết thúc/mở lại lớp và lịch lớp; sửa lương bản thân theo quyền của lớp.
+- Trưởng phòng Sale & CSKH / Trưởng ban Đào tạo quản lý thưởng/phạt cấp dưới; khoản đã thanh toán tiếp tục bị chặn theo quyền backend.
+- Tạo học sinh kèm tên đăng nhập mặc định, email phụ huynh, CSKH và phần trăm trợ cấp; mở quyền chỉnh lịch thi/thành tích/feedback cho CSKH theo scope.
+- Xin dời hạn khảo sát; mã báo cáo tiến độ giáo án được giữ theo upstream nhưng entry point đang ẩn theo thiết kế nguồn.
+- Ghi hình buổi học theo cờ khoá và link video trong tin copy Zalo.
+- Tính năng riêng Tin/JP (UNIOJ/Moodle, Câu lớn, tổng điểm riêng) nhận mã nguồn/schema nhưng giữ gate theo profile.
+
+## Phần riêng Toán được giữ
+
+- `LMS_PROFILE=math`: một đáp án/tự luận, thang 100 chia đều, có Kiểm tra trong buổi; `essayMaxChars=false`, `compoundQuestions=false`.
+- Workspace Giáo án học sinh giỏi, chi phí giáo án dashboard, xử lý cột tháng sai định dạng và validation ghi chú điểm danh 500 ký tự văn bản thuần.
+- Ngoại lệ kiểm tra lịch cho admin tạo buổi, thống kê buổi học admin/staff, hộp xác nhận nghỉ học dùng `ConfirmDialog`.
+- Chữ ký Zalo `— Gia sư Học Toán Cùng Chuyên Toán`, logo/biên lai/watermark và kết nối Supabase managed.
+- Registry chỉ `math`, project `unicornseduweb5`, domain `math.uniedu.vn`, GHCR `lightbulb031006`, image amd64 và preflight Math.
+- Hồ sơ `physics` của upstream được thêm bên cạnh `math`; không thêm instance production mới vào registry Toán.
+- UNIOJ/Moodle chỉ hoạt động khi `LmsProfileService.isIt`; profile Toán không tạo tài khoản hoặc gửi lệnh đồng bộ sang các hệ thống Tin.
+
+## 12 migration mới
+
+Giữ nguyên SQL/checksum nguồn; không chỉnh migration đã phát hành bên Tin.
+
+| Migration | Tác động cần kiểm tra |
+| --- | --- |
+| `20261123100000_essay_max_chars` | Thêm cột nullable ở câu hỏi và snapshot bài làm. |
+| `20261126100000_unioj_student_sync` | Thêm username học sinh, enum và outbox UNIOJ. |
+| `20261130100000_course_record_sessions` | Thêm cờ ghi hình mặc định false; **bật true cho mọi khoá có tên `ILIKE '%THPT%'`**, kể cả tên khoá Toán trùng điều kiện. |
+| `20261201100000_survey_deadline_extension_and_lesson_task_report` | Thêm bảng xin dời hạn/báo cáo; **backfill mốc báo cáo** từ hạn task pending/in_progress có ngày không trước ngày migrate theo giờ VN; cần `pgcrypto` cho ID. |
+| `20261201120000_fill_blank_choices` | Thêm JSONB phương án ô trống, nullable. |
+| `20261202090000_fill_blank_explanations` | Thêm JSONB giải thích ô trống, nullable. |
+| `20261207090000_unioj_learning_stage_and_class_link` | Hồ sơ cũ mặc định giai đoạn `official`; khoá cũ `unioj_linked=true`; gate IT vẫn chặn đồng bộ trên Toán. |
+| `20261209090000_class_unioj_organization_urls` | Thêm mảng URL và chép từ URL cũ nếu có; giữ cột cũ để tương thích lúc rollout. |
+| `20261210090000_compound_questions` | Thêm bảng Câu lớn và các cột/FK nullable; chỉ JP dùng. |
+| `20261210150000_student_unioj_external_id` | Thêm external ID nullable và unique index. |
+| `20261211090000_jp_custom_lesson_points` | Thêm điểm nullable và enum `custom_points`; Toán giữ `equal_100`. |
+| `20261213090000_moodle_student_sync` | Thêm username, mảng URL khoá và outbox Moodle; gate IT. |
+
+Trước phát hành, đọc số lượng/tên khoá chứa THPT, task thoả backfill và URL UNIOJ có sẵn bằng truy vấn read-only. So sánh trên bản sao rồi mới áp dụng thật. Preflight Math vẫn backup public schema, rehearsal PostgreSQL cô lập và kiểm tra counts/digests tài chính; chỉ skip metadata đúng migration reset mật khẩu Tin đã allowlist. Không chạy seed hoặc bật đồng bộ IT trên Toán.
+
+## Deploy được cập nhật
+
+Nhận khoá chống deploy chạy chồng và Docker credential riêng từ upstream. Pull đủ API/Web/nginx trước preflight, migration và recreate; giữ preflight Math giữa pull và production migration. Nginx chỉ bị thay sau khi API/Web đạt healthcheck. Không prune giữa pull/retry, prune một lần cuối lượt. Workflow, Compose, registry và script preflight Toán được giữ.
+
+## Kiểm tra local
+
+- Prisma Client 7.2.0 tạo bằng `pnpm --filter api db:generate`; 19 file Prisma thay đổi (gồm 12 SQL migration) khớp upstream sau chuẩn hoá CRLF.
+- API và web `tsc --noEmit` đạt. API `nest build` và script tạo entrypoint production đạt.
+- Backend lượt toàn bộ: 161/163 suite, 3.418/3.420 test đạt. Hai test cũ lỗi do allowlist chưa có sáu route mới và test thành tích còn đòi multipart tạo bản ghi trong khi API dùng JSON rồi upload riêng. Đã cập nhật test theo API hiện tại, thêm kiểm tra ngoài scope CSKH; chạy lại hai suite lỗi cùng profile: **3 suite / 497 test đạt**. Không nới quyền backend để làm test qua.
+- Frontend: **88 suite / 702 test đạt**; production build đạt sau khi cho phép mạng tải Geist/Geist Mono từ Google Fonts. Build cuối được chạy lại sau chỉnh dialog khảo sát.
+- Node deployment/preflight: **8/8 test đạt**. Git Bash `bash -n` đạt; thứ tự pull đủ image → Math preflight → migration → API/Web → nginx được đối chiếu.
+- Lint tập trung các file xử lý xung đột/tùy chỉnh đạt: 4 file API và 7 file web.
+- **Lint diện rộng chưa sạch:** 151 file API ban đầu có 209 lỗi, trong đó 5 lỗi format ở test profile gộp đã sửa; 204 lỗi còn lại nằm trên dòng có sẵn ở upstream. 197 file web có 4 lỗi `react-hooks/set-state-in-effect` ở `session-form-ui`, `TheoryLessonEditor` và `TrainingManagerClassesTabPanel`, cùng dòng với upstream. Không coi lint diện rộng là đạt. Báo cáo JSON/log local nằm trong `.scratch/math-sync-20261217/` (không commit).
+- Workflow, Compose, registry và hai script preflight Math khớp tip trước sync. Không còn conflict marker; các route admin/staff/student nhận tài liệu và code tương ứng từ nguồn.
+- Rà mã UI theo Web Interface Guidelines: giữ `ConfirmDialog` nghỉ học, chuyển popup nhắc/chặn khảo sát sang `ResponsiveDialog`, chỉ hiển thị một dialog giữ focus khi xin dời hạn, bổ sung focus ring/ẩn icon trang trí ở tab Chuyên đề. Chưa kiểm thử UI có đăng nhập hoặc rehearsal database thật; các bước này thuộc lượt phát hành được cho phép sau.
+
+Pnpm global trong môi trường Windows cố tự cài phiên bản từ `packageManager`; hook API gọi pnpm lồng gặp EPERM. Sau khi generate bằng script workspace, typecheck/build API dùng trực tiếp `pnpm --filter api exec tsc --noEmit` / `pnpm --filter api exec nest build`, rồi `node apps/api/scripts/create-prod-entrypoint.mjs`. Không đổi package/lockfile hoặc dùng Prisma global.

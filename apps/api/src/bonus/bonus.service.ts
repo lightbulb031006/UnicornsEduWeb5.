@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PaymentStatus } from 'generated/enums';
 import {
   ActionHistoryActor,
   ActionHistoryService,
@@ -17,7 +22,12 @@ const BONUS_STAFF_SELECT = {
   userId: true,
 } as const;
 import { PaginationQueryDto } from '../dtos/pagination.dto';
-import { CreateBonusDto, UpdateBonusDto } from '../dtos/bonus.dto';
+import {
+  CreateBonusDto,
+  CreateManagedBonusDto,
+  UpdateBonusDto,
+  UpdateManagedBonusDto,
+} from '../dtos/bonus.dto';
 
 @Injectable()
 export class BonusService {
@@ -249,5 +259,75 @@ export class BonusService {
 
       return deletedBonus;
     });
+  }
+  // ---------------------------------------------------------------------------
+  // Thưởng/phạt do trưởng quản lý (Trưởng phòng Sale & CSKH, Trưởng ban Đào
+  // tạo). Controller của từng trưởng kiểm phạm vi cấp dưới trước khi gọi. Ở đây
+  // khoá thêm: luôn «Chờ thanh toán», không đổi người nhận, khoản đã thanh toán
+  // chỉ Admin / Kế toán chi sửa được.
+  // ---------------------------------------------------------------------------
+
+  async createManagedBonus(
+    staffId: string,
+    data: CreateManagedBonusDto,
+    auditActor: ActionHistoryActor,
+  ) {
+    return this.createBonus(
+      {
+        staffId,
+        workType: data.workType,
+        month: data.month,
+        amount: data.amount,
+        note: data.note,
+        status: PaymentStatus.pending,
+      },
+      auditActor,
+    );
+  }
+
+  async updateManagedBonus(
+    staffId: string,
+    bonusId: string,
+    data: UpdateManagedBonusDto,
+    auditActor: ActionHistoryActor,
+  ) {
+    await this.assertManagedBonusMutable(staffId, bonusId);
+    return this.updateBonus(
+      {
+        id: bonusId,
+        workType: data.workType,
+        month: data.month,
+        amount: data.amount,
+        note: data.note,
+      },
+      auditActor,
+    );
+  }
+
+  async deleteManagedBonus(
+    staffId: string,
+    bonusId: string,
+    auditActor: ActionHistoryActor,
+  ) {
+    await this.assertManagedBonusMutable(staffId, bonusId);
+    return this.deleteBonus(bonusId, auditActor);
+  }
+
+  /** Khoản thưởng phải thuộc đúng nhân sự trên URL và còn chờ thanh toán. */
+  private async assertManagedBonusMutable(staffId: string, bonusId: string) {
+    const bonus = await this.prisma.bonus.findUnique({
+      where: { id: bonusId },
+      select: { staffId: true, status: true },
+    });
+    if (!bonus || bonus.staffId !== staffId) {
+      throw new NotFoundException(
+        'Không tìm thấy khoản thưởng của nhân sự này.',
+      );
+    }
+    if (bonus.status !== PaymentStatus.pending) {
+      throw new ForbiddenException(
+        'Khoản thưởng đã thanh toán — chỉ Admin hoặc Kế toán chi được sửa / xoá.',
+      );
+    }
   }
 }

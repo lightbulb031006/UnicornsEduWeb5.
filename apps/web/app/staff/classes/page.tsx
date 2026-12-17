@@ -69,5 +69,16 @@ export default function StaffClassesPage() {
     );
   }
 
+  if (staffRoles.includes("customer_care")) {
+    // 08/12/2026: CSKH chỉ thấy lớp có học sinh mình chăm sóc (BE lọc + ẩn học phí, lương).
+    return (
+      <AdminClassesPage
+        classListFetcher={staffOpsApi.getClasses}
+        forceReadOnlyList
+        pageSubtitle="Các lớp có học sinh bạn đang chăm sóc."
+      />
+    );
+  }
+
   return null;
 }

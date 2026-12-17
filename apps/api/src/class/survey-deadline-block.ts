@@ -1,5 +1,11 @@
 import { ClassStatus } from 'generated/enums';
 import type { PrismaService } from 'src/prisma/prisma.service';
+import { ACTIVE_STANDING_TEACHER } from './standing-teacher-filter';
+import {
+  loadSurveyClassExtensionDates,
+  resolveEffectiveSurveyEndDate,
+  surveyClassKey,
+} from './survey-effective-deadline';
 import {
   FIRST_SESSION_SELECT,
   getVietnamToday,
@@ -30,9 +36,10 @@ export function isSurveyDeadlineBlockActive(
 }
 
 /**
- * Bài khảo sát đã mở và đã vào khung chặn tại `now`. "Đã mở" theo ngày UTC như
+ * Bài khảo sát đã mở và **có thể** đang chặn tại `now`. "Đã mở" theo ngày UTC như
  * cảnh báo gia sư (`getTeacherWarnings`) để popup luôn liệt kê đúng những bài
- * đang chặn. `endDate`/`name` null bị loại.
+ * đang chặn. `endDate`/`name` null bị loại. Không lọc `endDate` ở đây vì **hạn riêng**
+ * (yêu cầu dời đã duyệt) đổi hạn theo từng lớp — lọc khung chặn sau khi biết hạn áp.
  */
 function buildBlockingSurveyWhere(now: Date) {
   const utcToday = new Date(
@@ -41,13 +48,14 @@ function buildBlockingSurveyWhere(now: Date) {
   return {
     name: { not: null },
     startDate: { lte: utcToday },
-    endDate: { lte: getLatestBlockedEndDate(getVietnamToday(now)) },
+    endDate: { not: null },
   };
 }
 
 export type SurveyBlockingSessionCreation = {
   surveyId: string;
   name: string;
+  /** Hạn áp cho lớp (đã tính hạn riêng). */
   endDate: Date;
 };
 
@@ -57,7 +65,7 @@ export type SurveyBlockingSessionCreation = {
  * thuộc diện phải báo cáo (`isSurveyRequiredFor`). Rỗng = được tạo.
  */
 export async function findSurveysBlockingSessionCreation(
-  prisma: Pick<PrismaService, 'class' | 'survey'>,
+  prisma: Pick<PrismaService, 'class' | 'survey' | 'surveyDeadlineExtension'>,
   params: { classId: string; staffId: string },
   now = new Date(),
 ): Promise<SurveyBlockingSessionCreation[]> {
@@ -88,14 +96,26 @@ export async function findSurveysBlockingSessionCreation(
     sessions: classRow.sessions,
     teacherJoinedAt: classRow.teachers[0]?.createdAt,
   };
+  const extensions = await loadSurveyClassExtensionDates(prisma, {
+    classIds: [classId],
+    surveyIds: surveys.map((survey) => survey.id),
+  });
+  const vietnamToday = getVietnamToday(now);
   // `where` đã loại `name`/`endDate` null.
   return surveys
     .filter((survey) => isSurveyRequiredFor(survey.createdAt, subject))
     .map((survey) => ({
       surveyId: survey.id,
       name: survey.name ?? '',
-      endDate: survey.endDate as Date,
-    }));
+      endDate: resolveEffectiveSurveyEndDate(
+        survey.endDate,
+        extensions.get(surveyClassKey(classId, survey.id)),
+      ) as Date,
+    }))
+    .filter((survey) =>
+      isSurveyDeadlineBlockActive(survey.endDate, vietnamToday),
+    )
+    .sort((a, b) => a.endDate.getTime() - b.endDate.getTime());
 }
 
 export type TeacherSurveyDeadlineBlock = {
@@ -111,21 +131,24 @@ export type TeacherSurveyDeadlineBlock = {
  * cảnh báo kế toán chi khi trả trợ cấp.
  */
 export async function findTeacherSurveyDeadlineBlocks(
-  prisma: Pick<PrismaService, 'class' | 'survey'>,
+  prisma: Pick<PrismaService, 'class' | 'survey' | 'surveyDeadlineExtension'>,
   staffId: string,
   now = new Date(),
 ): Promise<TeacherSurveyDeadlineBlock[]> {
   const runningClasses = await prisma.class.findMany({
     where: {
       status: ClassStatus.running,
-      teachers: { some: { teacherId: staffId } },
+      teachers: { some: { teacherId: staffId, ...ACTIVE_STANDING_TEACHER } },
     },
     orderBy: { name: 'asc' },
     select: {
       id: true,
       name: true,
       sessions: FIRST_SESSION_SELECT,
-      teachers: { where: { teacherId: staffId }, select: { createdAt: true } },
+      teachers: {
+        where: { teacherId: staffId, ...ACTIVE_STANDING_TEACHER },
+        select: { createdAt: true },
+      },
     },
   });
   if (!runningClasses.length) {
@@ -152,6 +175,12 @@ export async function findTeacherSurveyDeadlineBlocks(
     },
   });
 
+  const extensions = await loadSurveyClassExtensionDates(prisma, {
+    classIds,
+    surveyIds: surveys.map((survey) => survey.id),
+  });
+  const vietnamToday = getVietnamToday(now);
+
   return surveys.flatMap((survey) => {
     const settledClassIds = new Set(
       [...survey.excludedClasses, ...survey.classSurveys].map(
@@ -165,6 +194,15 @@ export async function findTeacherSurveyDeadlineBlocks(
           sessions: classItem.sessions,
           teacherJoinedAt: classItem.teachers[0]?.createdAt,
         }),
+      )
+      .filter((classItem) =>
+        isSurveyDeadlineBlockActive(
+          resolveEffectiveSurveyEndDate(
+            survey.endDate,
+            extensions.get(surveyClassKey(classItem.id, survey.id)),
+          ),
+          vietnamToday,
+        ),
       )
       .map((classItem) => classItem.name);
     return classNames.length

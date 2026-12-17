@@ -1,3 +1,5 @@
+import type { StudentLearningStage } from "./student.dto";
+
 /** Role type trên user (phân quyền chính). */
 export type UserRoleType = "admin" | "staff" | "student" | "guest";
 
@@ -28,6 +30,10 @@ export interface CreateUserPayload {
   roleType?: UserRoleType;
   staffRoles?: StaffRole[];
   emailVerified?: boolean;
+  /** Instance IT: tạo Tài khoản UNIOJ cùng lúc (chỉ gửi khi đồng bộ UNIOJ bật, ngược lại 400). */
+  create_unioj_account?: boolean;
+  /** Instance IT: tạo Tài khoản Moodle cùng lúc (chỉ gửi khi đồng bộ Moodle bật, ngược lại 400). */
+  create_moodle_account?: boolean;
 }
 
 export type StudentGender = "male" | "female";
@@ -46,10 +52,21 @@ export interface CreateStudentUserPayload {
   school?: string;
   parent_name?: string;
   parent_phone?: string;
+  parent_email?: string;
+  /** Người chăm sóc gán ngay khi tạo — chỉ Admin / Trưởng phòng Sale & CSKH. */
+  customer_care_staff_id?: string;
+  /** % CSKH dạng phân số 0–0.99; bỏ trống = % mặc định trên hồ sơ CSKH. */
+  customer_care_profit_percent?: number;
   goal?: string;
   status?: StudentStatus;
+  /** Instance IT: giai đoạn học lúc tạo; bỏ trống = Học chính thức. */
+  learningStage?: StudentLearningStage;
   class_ids: string[];
   emailVerified?: boolean;
+  /** Instance IT: tạo Tài khoản UNIOJ cùng lúc (chỉ gửi khi đồng bộ UNIOJ bật, ngược lại 400). */
+  create_unioj_account?: boolean;
+  /** Instance IT: tạo Tài khoản Moodle cùng lúc (chỉ gửi khi đồng bộ Moodle bật, ngược lại 400). */
+  create_moodle_account?: boolean;
 }
 
 export interface CreateUserResponse {

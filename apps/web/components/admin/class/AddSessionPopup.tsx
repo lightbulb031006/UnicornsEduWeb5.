@@ -4,12 +4,18 @@ import { useMemo, useState, useCallback, type SyntheticEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  MissedTeachingAlert,
   SessionAttendanceItem,
   SessionAttendanceStatus,
   SessionCreatePayload,
   SessionItem,
   SessionNextOrdinalResponse,
 } from "@/dtos/session.dto";
+import type {
+  SessionMakeupLink,
+  StaffOpsSessionScheduleMatchResponse,
+} from "@/dtos/staff-ops.dto";
+import SessionMakeupPromptDialog from "./SessionMakeupPromptDialog";
 import type { ClassPricingMode } from "@/dtos/class.dto";
 import {
   CONTENT_LIMITS,
@@ -152,6 +158,22 @@ type Props = {
   /** Lớp không cần điểm danh — ẩn phần điểm danh, BE tự sinh present. */
   noAttendance?: boolean;
   createSessionFn?: (payload: SessionCreatePayload) => Promise<SessionItem>;
+  /**
+   * Bật flow «buổi lệch lịch → hỏi có phải buổi bù»: kiểm tra ngày/giờ trước
+   * khi tạo; không khớp lịch cố định / lịch bù thì mở popup chọn buổi gốc chưa
+   * dạy và tạo bằng `createMakeupSessionFn`. Cần đủ cả 3 prop dưới.
+   */
+  checkScheduleMatchFn?: (params: {
+    date: string;
+    startTime?: string;
+    teacherId?: string;
+  }) => Promise<StaffOpsSessionScheduleMatchResponse>;
+  createMakeupSessionFn?: (
+    payload: SessionCreatePayload,
+    makeup: SessionMakeupLink,
+  ) => Promise<SessionItem>;
+  /** Cảnh báo chưa dạy của lớp (chưa xếp bù) — nguồn chọn buổi gốc. */
+  missedTeachingAlerts?: MissedTeachingAlert[];
   /** Số thứ tự buổi dự kiến (📅 Buổi N) theo ngày/giờ đang nhập. */
   fetchNextOrdinal?: (
     classId: string,
@@ -307,6 +329,9 @@ export default function AddSessionPopup({
   allowAttendanceTuitionEdits,
   noAttendance = false,
   createSessionFn = sessionApi.createSession,
+  checkScheduleMatchFn,
+  createMakeupSessionFn,
+  missedTeachingAlerts,
   fetchNextOrdinal = sessionApi.getNextSessionOrdinal,
   ordinalQueryScope = "admin",
   allowTrialTeachingToggle = false,
@@ -341,6 +366,11 @@ export default function AddSessionPopup({
   const [tutorialError, setTutorialError] = useState("");
   const [recordingUrlError, setRecordingUrlError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** Payload đang chờ người dùng trả lời popup «có phải buổi bù». */
+  const [makeupPrompt, setMakeupPrompt] = useState<{
+    payload: SessionCreatePayload;
+    alerts: MissedTeachingAlert[];
+  } | null>(null);
   const [teacherPaymentStatus, setTeacherPaymentStatus] = useState<string>("unpaid");
   const [selectedTeacherId, setSelectedTeacherId] = useState(() => resolveSelectedTeacherId({
       defaultTeacherId,
@@ -699,10 +729,12 @@ export default function AddSessionPopup({
         review: sessionReviewPayload,
         structured: true,
         profile: lmsProfile,
+        recordingUrl,
         students: reviewStudents,
       }),
     [
       lmsProfile,
+      recordingUrl,
       className,
       date,
       endTime,
@@ -918,11 +950,64 @@ export default function AddSessionPopup({
     };
 
     setIsSubmitting(true);
+    if (!checkScheduleMatchFn || !createMakeupSessionFn) {
+      submitPayload(payload);
+      return;
+    }
+
+    void (async () => {
+      let check: StaffOpsSessionScheduleMatchResponse | null = null;
+      try {
+        check = await checkScheduleMatchFn({
+          date: payload.date,
+          startTime: payload.startTime,
+          teacherId: payload.teacherId,
+        });
+      } catch {
+        // Không kiểm tra được thì tạo như thường — BE vẫn chặn buổi lệch lịch.
+        check = null;
+      }
+      if (!check || check.matchesSchedule) {
+        submitPayload(payload);
+        return;
+      }
+      setMakeupPrompt({
+        payload,
+        alerts: (missedTeachingAlerts ?? []).filter(
+          (alert) => alert.teacherId === check.teacherId,
+        ),
+      });
+    })();
+  };
+
+  const handleMakeupPromptCancel = () => {
+    setMakeupPrompt(null);
+    setIsSubmitting(false);
+  };
+
+  const handleMakeupPromptConfirm = (makeup: SessionMakeupLink) => {
+    if (!makeupPrompt) return;
+    const { payload } = makeupPrompt;
+    setMakeupPrompt(null);
+    submitPayload(payload, makeup);
+  };
+
+  function submitPayload(
+    payload: SessionCreatePayload,
+    makeup?: SessionMakeupLink,
+  ) {
     runBackgroundSave({
-      loadingMessage: "Đang thêm buổi học...",
-      successMessage: "Đã thêm buổi học.",
+      loadingMessage: makeup
+        ? "Đang tạo buổi bù và buổi học..."
+        : "Đang thêm buổi học...",
+      successMessage: makeup
+        ? "Đã tạo buổi bù và thêm buổi học."
+        : "Đã thêm buổi học.",
       errorMessage: "Không thể thêm buổi học. Vui lòng thử lại.",
-      action: () => createSessionFn(payload),
+      action: () =>
+        makeup && createMakeupSessionFn
+          ? createMakeupSessionFn(payload, makeup)
+          : createSessionFn(payload),
       onSuccess: async (createdSession) => {
         await queryClient.invalidateQueries({ queryKey: ["sessions", "class", classId] });
         await queryClient.invalidateQueries({ queryKey: ["sessions", "next-ordinal"] });
@@ -935,7 +1020,7 @@ export default function AddSessionPopup({
         setIsSubmitting(false);
       },
     });
-  };
+  }
 
   return (
     <>
@@ -1311,6 +1396,15 @@ export default function AddSessionPopup({
         </SessionFormDialogFooter>
       </form>
     </SessionFormDialog>
+    {makeupPrompt ? (
+      <SessionMakeupPromptDialog
+        sessionDate={makeupPrompt.payload.date}
+        sessionStartTime={makeupPrompt.payload.startTime ?? ""}
+        alerts={makeupPrompt.alerts}
+        onConfirm={handleMakeupPromptConfirm}
+        onCancel={handleMakeupPromptCancel}
+      />
+    ) : null}
     <SessionUnsavedChangesDialog
       open={unsavedConfirmOpen}
       onStay={() => setUnsavedConfirmOpen(false)}

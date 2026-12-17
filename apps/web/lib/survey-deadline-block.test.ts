@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { TeacherSurveyWarning } from "@/dtos/survey.dto";
 import {
   getSurveyBlockedClassIds,
+  getLessonTaskBlockedIds,
+  isOnBlockedLessonTaskPage,
   isOnSurveyBlockedClassPage,
 } from "./survey-deadline-block";
 
@@ -14,6 +16,10 @@ function warning(classId: string, blocking: boolean[]): TeacherSurveyWarning {
       name: "Khảo sát",
       startDate: "2026-10-01",
       endDate: "2026-10-11",
+      surveyEndDate: "2026-10-11",
+      extensionDate: null,
+      pendingExtension: null,
+      latestRejection: null,
       blocking: flag,
     })),
   };
@@ -42,5 +48,22 @@ describe("isOnSurveyBlockedClassPage", () => {
     expect(isOnSurveyBlockedClassPage("/staff/classes/class-a/edit", blocked)).toBe(false);
     expect(isOnSurveyBlockedClassPage("/staff/classes", blocked)).toBe(false);
     expect(isOnSurveyBlockedClassPage(null, blocked)).toBe(false);
+  });
+});
+
+describe("lesson task report block", () => {
+  const ids = getLessonTaskBlockedIds([
+    { taskId: "t1", title: null, dueDate: null, reportMilestoneDate: "2026-12-01", blocking: true },
+    { taskId: "t2", title: null, dueDate: null, reportMilestoneDate: "2026-12-02", blocking: false },
+  ]);
+
+  it("keeps only blocking tasks", () => {
+    expect([...ids]).toEqual(["t1"]);
+  });
+
+  it("yields on the blocked task detail page only", () => {
+    expect(isOnBlockedLessonTaskPage("/staff/lesson-plans/tasks/t1", ids)).toBe(true);
+    expect(isOnBlockedLessonTaskPage("/staff/lesson-plans/tasks/t2", ids)).toBe(false);
+    expect(isOnBlockedLessonTaskPage("/staff/lesson-plans", ids)).toBe(false);
   });
 });

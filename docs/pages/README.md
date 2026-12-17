@@ -13,6 +13,11 @@ Page-level specs for `apps/web`, aligned with [Workplan](../Workplan.md) and [UI
 
 ## Ma trận workspace/tenant access
 
+- Đồng bộ Toán 17/12/2026: tab **Chuyên đề** của lớp cho Admin, gia sư đang phụ trách và Quản lý lớp (`training`/`training_head` được gán ở lớp); các role khác không gọi API nội dung. Trưởng ban Đào tạo không quản lý lớp không tự có quyền nội dung. Xem [spec staff](staff.md).
+- `/staff/staffs/:id`: Trưởng phòng Sale & CSKH / Trưởng ban Đào tạo được chỉnh thưởng/phạt cấp dưới theo cờ quyền backend; không áp dụng cho bản thân, Admin/người có role trưởng hoặc khoản đã thanh toán. Mở rộng thao tác không thay đổi shell mặc định sau đăng nhập.
+- **Yêu cầu dời báo cáo** có route `/admin/survey-deadline-extensions` và bản dùng chung `/staff/survey-deadline-extensions`: Admin / Trưởng ban Đào tạo xem mọi lớp, Quản lý lớp chỉ lớp phụ trách; không tự duyệt yêu cầu của mình. **Báo cáo tiến độ giáo án** (`/admin/lesson-task-progress-reports`, `/staff/lesson-task-progress-reports`) còn mã route nhưng entry point tạm ẩn theo upstream, tính năng này dành cho IT.
+- Các API ghép/tạo tài khoản UNIOJ/Moodle giữ role gate Admin, Trưởng phòng Sale & CSKH và CSKH theo scope học sinh, đồng thời bị giới hạn ở profile IT; web Toán không bật các thao tác đối tác này.
+
 - Gia sư cần có thành tích nổi bật để qua bước hoàn thiện hồ sơ staff.
 - Role `sale` vào `/staff/sale-detail` và các màn tự phục vụ. Picker trợ cấp chỉ trả thông tin học sinh cần để chọn.
 - Quyền tạo và đẩy thông báo được kiểm tra riêng tại `/staff/notification/manage`. Danh sách role ở [spec staff](staff.md).
