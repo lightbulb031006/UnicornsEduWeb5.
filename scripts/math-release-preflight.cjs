@@ -106,6 +106,29 @@ async function main() {
     if (pending.includes('20260904090000_backfill_student_info_for_student_users')) {
       expectedCounts.students += eligibleProfiles.rows[0].count;
     }
+    // Report the new release's data backfills before backup/rehearsal. Query
+    // only columns already present in this database; older releases have no OJ URL.
+    const releaseImpact = {};
+    if (pending.includes('20261130100000_course_record_sessions')) {
+      const targets = await client.query("SELECT name FROM public.courses WHERE name ILIKE '%THPT%' ORDER BY name");
+      releaseImpact.recordingCourseNames = targets.rows.map((row) => row.name);
+    }
+    if (pending.includes('20261201100000_survey_deadline_extension_and_lesson_task_report')) {
+      const targets = await client.query(`SELECT count(*)::int AS count FROM public.lesson_task
+        WHERE due_date IS NOT NULL
+          AND due_date >= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+          AND status IN ('pending', 'in_progress')`);
+      releaseImpact.lessonTaskMilestoneCount = targets.rows[0].count;
+    }
+    if (pending.includes('20261209090000_class_unioj_organization_urls')) {
+      if (pending.includes('20261207090000_unioj_learning_stage_and_class_link')) {
+        releaseImpact.existingUniojClassUrlCount = 0;
+      } else {
+        const targets = await client.query(`SELECT count(*)::int AS count FROM public.classes
+          WHERE unioj_organization_url IS NOT NULL AND btrim(unioj_organization_url) <> ''`);
+        releaseImpact.existingUniojClassUrlCount = targets.rows[0].count;
+      }
+    }
     await client.query('COMMIT');
     const summary = {
       postgresMajor: Math.floor(Number(version.rows[0].server_version_num) / 10000),
@@ -115,6 +138,7 @@ async function main() {
       tinRepairCollisions: collisions.rows[0].count,
       tinOneTimeCollisions,
       skippedMigrations,
+      releaseImpact,
       counts: counts.rows[0],
       expectedCounts,
     };

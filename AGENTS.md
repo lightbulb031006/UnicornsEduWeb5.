@@ -55,6 +55,7 @@ If you change project workflow/conventions for agents (commands, required checks
 - The November Tin password reset and targeted tuition refund are gated by the Math preflight. Math uses `LMS_PROFILE=math` and its existing managed DB/Storage. See `docs/ops/upstream-sync-math-2026-11-05.md`.
 - Pulling/merging source locally does not authorize pushing a release or deploying. GitHub Actions on this fork can deploy on push, so only push when the user requests publication/deployment.
 - Deployment takes an exclusive `flock`, uses a private Docker credential directory, and pulls all API/Web/nginx images before preflight or container replacement. Keep the Math backup/rehearsal gate between image pulls and production migration; do not stop nginx during image pulls or preflight. See `docs/ops/upstream-sync-math-2026-12-17.md`.
+- The Math inspector reports December migration targets in `releaseImpact` (THPT recording courses, lesson-task milestone count, existing OJ class URLs) using read-only queries before backup/rehearsal. Review this report with the existing financial/count checks during rollout.
 - The original Tin repo's `dev` slice/review workflow remains applicable to work targeting that upstream repository, not this Math source-sync operation.
 
 ## Frontend rules (`apps/web`) (mandatory)

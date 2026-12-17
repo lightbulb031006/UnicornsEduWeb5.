@@ -23,6 +23,7 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 
 ### Đồng bộ Tin → Toán (17/12/2026)
 
+- Người dùng đã cho phép triển khai lên `math.uniedu.vn`. Preflight bổ sung báo cáo read-only `releaseImpact` cho ba backfill mới trước backup/rehearsal; không thay SQL migration hoặc nới kiểm tra dữ liệu tài chính.
 - Gộp 37 commit Tin sau `e3adf5ad` đến `3a7f296a`: ngân hàng câu hỏi theo tab/cuộn tải thêm, editor rich text, sửa điểm danh học sinh đã rời lớp, lịch bù, quyền Quản lý lớp, lương theo lớp, thưởng/phạt cấp dưới và tên đăng nhập mặc định khi tạo học sinh.
 - Giữ profile `math` (thang 100 chia đều, trắc nghiệm một đáp án/tự luận, Kiểm tra trong buổi), thống kê buổi học, thương hiệu Toán, managed DB/Storage và pipeline một instance amd64. UNIOJ/Moodle chỉ bật ở profile IT; tính năng Câu lớn/điểm riêng của JP không bật trên Toán.
 - Nhận cải tiến deploy: khoá chống chạy chồng, credential Docker riêng và pull đủ image trước preflight/recreate; giữ nguyên backup, rehearsal và chặn migration dữ liệu Tin của Toán.

@@ -67,3 +67,7 @@ Nhận khoá chống deploy chạy chồng và Docker credential riêng từ ups
 - Rà mã UI theo Web Interface Guidelines: giữ `ConfirmDialog` nghỉ học, chuyển popup nhắc/chặn khảo sát sang `ResponsiveDialog`, chỉ hiển thị một dialog giữ focus khi xin dời hạn, bổ sung focus ring/ẩn icon trang trí ở tab Chuyên đề. Chưa kiểm thử UI có đăng nhập hoặc rehearsal database thật; các bước này thuộc lượt phát hành được cho phép sau.
 
 Pnpm global trong môi trường Windows cố tự cài phiên bản từ `packageManager`; hook API gọi pnpm lồng gặp EPERM. Sau khi generate bằng script workspace, typecheck/build API dùng trực tiếp `pnpm --filter api exec tsc --noEmit` / `pnpm --filter api exec nest build`, rồi `node apps/api/scripts/create-prod-entrypoint.mjs`. Không đổi package/lockfile hoặc dùng Prisma global.
+
+## Phát hành theo yêu cầu người dùng
+
+Người dùng đã yêu cầu triển khai lên `math.uniedu.vn` sau khi xem kết quả đồng bộ local. Mốc phát hành gồm merge commit `ce7fca6f` và bổ sung báo cáo `releaseImpact` trong inspector: tên khoá THPT bị bật ghi hình, số task được backfill mốc báo cáo, số URL lớp OJ được chép sang mảng. Mọi truy vấn nằm trong transaction read-only trước backup/rehearsal; không truy vấn cột URL nếu migration tạo cột còn pending. Không nới các chốt mật khẩu, số lượng hay digest tài chính hiện có. Kết quả thực tế được lưu cùng backup và log GitHub Actions.
