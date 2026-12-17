@@ -28,7 +28,7 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 - Giữ profile `math` (thang 100 chia đều, trắc nghiệm một đáp án/tự luận, Kiểm tra trong buổi), thống kê buổi học, thương hiệu Toán, managed DB/Storage và pipeline một instance amd64. UNIOJ/Moodle chỉ bật ở profile IT; tính năng Câu lớn/điểm riêng của JP không bật trên Toán.
 - Nhận cải tiến deploy: khoá chống chạy chồng, credential Docker riêng và pull đủ image trước preflight/recreate; giữ nguyên backup, rehearsal và chặn migration dữ liệu Tin của Toán.
 - Popup nhắc/chặn khảo sát dùng `ResponsiveDialog` chung (focus trap, khoá cuộn, xử lý Escape theo mức chặn); cập nhật test quyền theo API mới và test thành tích theo luồng JSON tạo bản ghi rồi upload ảnh riêng có kiểm tra phạm vi CSKH.
-- Thêm 12 migration gốc từ Tin, chưa chạy trên database Toán trong lượt đồng bộ local. Xem [runbook 17/12](ops/upstream-sync-math-2026-12-17.md) về tác động dữ liệu và kiểm tra trước phát hành. Chưa push/deploy.
+- Thêm 12 migration gốc từ Tin; sau yêu cầu triển khai riêng, đã backup, chạy thử cô lập và áp dụng production thành công lúc 10:27 ngày 17/12. Không còn migration chờ; counts, tổng ví và digest tài chính giữ nguyên. [Workflow #27](https://github.com/lightbulb031006/UnicornsEduWeb5./actions/runs/49965180853) đạt cả 4 job, API/Web/nginx và dashboard có đăng nhập đã kiểm tra. Xem [runbook 17/12](ops/upstream-sync-math-2026-12-17.md).
 
 ### Fixed
 

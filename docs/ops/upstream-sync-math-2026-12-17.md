@@ -6,7 +6,7 @@
 - 37 commit mới sau mốc đồng bộ `e3adf5ad`; upstream thay đổi 423 file.
 - Tip Toán trước gộp: `8170fb42569a3f5ec380613b4bb1c9e16df1d41d`, trùng `origin/main` khi fetch.
 - Nhánh sao lưu: `codex/backup-math-before-sync-20261217-8170fb42`. Working tree sạch trước merge; không cần stash mới, các stash cũ được giữ nguyên.
-- Chỉ đồng bộ mã nguồn local. Chưa push, deploy, truy cập/sửa dữ liệu production hoặc chạy migration trên database Toán.
+- Giai đoạn đầu chỉ đồng bộ local. Sau yêu cầu triển khai riêng của người dùng, bản phát hành `65e7f85c` đã triển khai thành công lên `math.uniedu.vn` lúc 10:27 ngày 17/12/2026 (giờ Việt Nam); xem kết quả ở cuối tài liệu.
 
 ## Thay đổi nhận từ Tin
 
@@ -64,10 +64,22 @@ Nhận khoá chống deploy chạy chồng và Docker credential riêng từ ups
 - Lint tập trung các file xử lý xung đột/tùy chỉnh đạt: 4 file API và 7 file web.
 - **Lint diện rộng chưa sạch:** 151 file API ban đầu có 209 lỗi, trong đó 5 lỗi format ở test profile gộp đã sửa; 204 lỗi còn lại nằm trên dòng có sẵn ở upstream. 197 file web có 4 lỗi `react-hooks/set-state-in-effect` ở `session-form-ui`, `TheoryLessonEditor` và `TrainingManagerClassesTabPanel`, cùng dòng với upstream. Không coi lint diện rộng là đạt. Báo cáo JSON/log local nằm trong `.scratch/math-sync-20261217/` (không commit).
 - Workflow, Compose, registry và hai script preflight Math khớp tip trước sync. Không còn conflict marker; các route admin/staff/student nhận tài liệu và code tương ứng từ nguồn.
-- Rà mã UI theo Web Interface Guidelines: giữ `ConfirmDialog` nghỉ học, chuyển popup nhắc/chặn khảo sát sang `ResponsiveDialog`, chỉ hiển thị một dialog giữ focus khi xin dời hạn, bổ sung focus ring/ẩn icon trang trí ở tab Chuyên đề. Chưa kiểm thử UI có đăng nhập hoặc rehearsal database thật; các bước này thuộc lượt phát hành được cho phép sau.
+- Rà mã UI theo Web Interface Guidelines: giữ `ConfirmDialog` nghỉ học, chuyển popup nhắc/chặn khảo sát sang `ResponsiveDialog`, chỉ hiển thị một dialog giữ focus khi xin dời hạn, bổ sung focus ring/ẩn icon trang trí ở tab Chuyên đề. Giai đoạn local chưa có UI đăng nhập hoặc rehearsal database thật; lượt phát hành bên dưới đã kiểm tra các bước này.
 
 Pnpm global trong môi trường Windows cố tự cài phiên bản từ `packageManager`; hook API gọi pnpm lồng gặp EPERM. Sau khi generate bằng script workspace, typecheck/build API dùng trực tiếp `pnpm --filter api exec tsc --noEmit` / `pnpm --filter api exec nest build`, rồi `node apps/api/scripts/create-prod-entrypoint.mjs`. Không đổi package/lockfile hoặc dùng Prisma global.
 
 ## Phát hành theo yêu cầu người dùng
 
 Người dùng đã yêu cầu triển khai lên `math.uniedu.vn` sau khi xem kết quả đồng bộ local. Mốc phát hành gồm merge commit `ce7fca6f` và bổ sung báo cáo `releaseImpact` trong inspector: tên khoá THPT bị bật ghi hình, số task được backfill mốc báo cáo, số URL lớp OJ được chép sang mảng. Mọi truy vấn nằm trong transaction read-only trước backup/rehearsal; không truy vấn cột URL nếu migration tạo cột còn pending. Không nới các chốt mật khẩu, số lượng hay digest tài chính hiện có. Kết quả thực tế được lưu cùng backup và log GitHub Actions.
+
+### Kết quả triển khai
+
+- [Workflow #27, run 49965180853](https://github.com/lightbulb031006/UnicornsEduWeb5./actions/runs/49965180853): cả build API, build Web, mirror nginx và deploy VPS đều thành công. Job deploy kết thúc 10:27:13 ngày 17/12/2026 (giờ Việt Nam).
+- Source/image ứng dụng: `65e7f85cf58af1b0301fe62f9db796e08d0d8fc5`. Chỉ instance `math`, compose project `unicornseduweb5`.
+- Backup public schema được lưu tại `/root/unicorns-math-predeploy-EVlQHw3r/public.dump`, kèm checksum và báo cáo kiểm tra riêng trên VPS.
+- Báo cáo read-only xác nhận ba khoá bị bật ghi hình: `THPT Advanced`, `THPT Basic`, `THPT Luyện Đề`; không có task thoả backfill mốc báo cáo hoặc URL lớp OJ cũ cần chép.
+- Chạy thử đủ 12 migration trên PostgreSQL cô lập đạt. Sau đó áp dụng đủ 12 migration production; inspector xác nhận **0 migration chờ**. Số bản ghi cốt lõi, tổng số dư ví và hai digest tài chính/ledger khớp trước/sau production. Không có target sửa dữ liệu Tin bị trùng; lượt này không cần skip migration nào.
+- Healthcheck API, Web và nginx đều đạt. Public `/auth/login`, `/api/public/app-config`, `/api/` và `/nginx-health` trả HTTP 200. URL `/api/healthcheck` là healthcheck nội bộ của Web trên cổng 3000, không phải endpoint backend qua nginx.
+- App-config public có các cờ mới và vẫn `profile=math`, `scoring=equal_100`, `inClassTest=true`, `essayMaxChars=false`, `compoundQuestions=false`.
+- Trang đăng nhập phục vụ 10 tên chunk JavaScript mới so với mốc trước phát hành; 5 asset mới được kiểm tra đều trả HTTP 200. Dashboard admin được tải lại bằng phiên đăng nhập hiện có, hiển thị số liệu bình thường và có mục mới **Yêu cầu dời báo cáo**; không thao tác sửa dữ liệu để kiểm thử.
+- Log và đối chiếu chi tiết được lưu local trong `.scratch/math-sync-20261217/deploy*`; không đưa báo cáo tài chính thô vào Git.
