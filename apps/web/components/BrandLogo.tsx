@@ -1,17 +1,5 @@
-"use client";
-
 import Image from "next/image";
-import { useTheme } from "@/context/ThemeContext";
-import type { AppThemeId } from "@/dtos/theme.dto";
-import logoDark from "@/image/logo/logo_dark.png";
-import logoHana from "@/image/logo/logo_hana.png";
-import logoLight from "@/image/logo/logo_light.png";
-
-const sources: Record<AppThemeId, typeof logoLight> = {
-  light: logoLight,
-  dark: logoDark,
-  pink: logoHana,
-};
+import logo from "@/image/logo/logo.png";
 
 type BrandLogoProps = {
   className?: string;
@@ -20,16 +8,14 @@ type BrandLogoProps = {
   sizes?: string;
 };
 
+/** Logo trơn (chữ UNI, ngang ~1,34:1), màu gốc, nền trong suốt — dùng chung cho mọi theme và mọi instance. */
 export function BrandLogo({ className, priority, sizes }: BrandLogoProps) {
-  const { theme } = useTheme();
-  const src = sources[theme];
-
   return (
     <Image
-      src={src}
-      alt="Unicorns Edu"
-      width={src.width}
-      height={src.height}
+      src={logo}
+      alt="UniEdu"
+      width={logo.width}
+      height={logo.height}
       priority={priority}
       sizes={sizes ?? "(max-width: 640px) 280px, 400px"}
       className={className}

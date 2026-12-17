@@ -23,6 +23,7 @@ UniEdu 5.0 uses a tokenized color system built for product clarity, operational 
 - `[data-theme]` cũng đặt `color-scheme` (`light`/`dark`) trong `apps/web/app/globals.css` để scrollbar, form controls, và native UI theo đúng theme.
 - `BrandLogo` chỉ còn **logo trơn** chữ **UNI** (`image/logo/logo.png`, ngang ~1,34:1), màu gốc nền trong suốt, dùng chung mọi theme và mọi instance (IT/JP/ENG); bỏ prop `kind` và biến thể `full` (`logo_full.png` không còn hiển thị trên web, chỉ còn là nguồn của watermark ảnh public). Favicon không đổi.
 - `BrandLogoLockup` không render chữ «UniEdu» nữa: `showWordmark` (mặc định) hiện logo trơn cỡ lớn (navbar/sidebar cao 48px, 52px từ `sm`; auth 96px, 112px từ `sm`); `showWordmark={false}` (sidebar thu gọn) hiện cùng logo cỡ nhỏ vừa rail. Prop `wordmarkClassName` đã bỏ. Sidebar admin / staff / học sinh căn logo **giữa sidebar**: vùng logo có `pl` bằng nút thu gọn + gap (`pl-[3.25rem] md:pl-11`) để đối xứng với nút bên phải.
+- Fork Toán dùng cùng hai component logo UNI này với Tin, gồm đăng nhập, home và cả ba sidebar. Bản sửa 17/12 bỏ override logo theo theme và chữ «Unicorns Edu» cũ còn sót khi đồng bộ; thương hiệu biên lai/email/watermark riêng của Toán không nằm trong hai component giao diện này.
 - Token CSS cho `[data-theme="pink"]` trong `apps/web/app/globals.css` dùng tông **hoa anh đào / rose** (primary rose ~`#DB2777`), khác bảng primitive “Pink-Purple” bên dưới (tài liệu tham chiếu scale); khi đổi scale primitive cần rà lại semantic pink trong `globals.css`.
 
 ### Why semantic naming

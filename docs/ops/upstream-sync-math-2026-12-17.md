@@ -83,3 +83,11 @@ Người dùng đã yêu cầu triển khai lên `math.uniedu.vn` sau khi xem k�
 - App-config public có các cờ mới và vẫn `profile=math`, `scoring=equal_100`, `inClassTest=true`, `essayMaxChars=false`, `compoundQuestions=false`.
 - Trang đăng nhập phục vụ 10 tên chunk JavaScript mới so với mốc trước phát hành; 5 asset mới được kiểm tra đều trả HTTP 200. Dashboard admin được tải lại bằng phiên đăng nhập hiện có, hiển thị số liệu bình thường và có mục mới **Yêu cầu dời báo cáo**; không thao tác sửa dữ liệu để kiểm thử.
 - Log và đối chiếu chi tiết được lưu local trong `.scratch/math-sync-20261217/deploy*`; không đưa báo cáo tài chính thô vào Git.
+
+### Bổ sung giao diện sau phản hồi người dùng
+
+Ảnh đăng nhập người dùng gửi dùng logo UNI mới của Tin, trong khi Toán vẫn dùng logo theo theme kèm chữ «Unicorns Edu». Hai override có từ fork nằm trong `BrandLogo.tsx` và `BrandLogoLockup.tsx`; vì upstream không sửa chúng trong 37 commit vừa gộp, merge không tự thay thế. Lượt đầu đã giữ nhầm các override này dưới phạm vi bảo toàn thương hiệu Toán, dù `UI-Schema.md` đã mô tả logo UNI mới.
+
+Bản sửa đưa đúng hai component về blob `upstream/main` hiện tại. Trang auth, home, sidebar admin/staff/student nhận giao diện UNI chung; biên lai/email/watermark riêng và cấu hình dữ liệu của Toán được giữ. Kiểm tra so sánh Tin đang chạy: logo đăng nhập từ `sm` cao 112px, tỉ lệ khoảng 1,34:1, không có wordmark riêng; Toán trước sửa cao 84px, logo vuông kèm chữ. Không có migration mới.
+
+Kiểm tra bản sửa local: build production, TypeScript và lint hai component đều đạt. Đã mở trang đăng nhập Tin và bản Toán local ở cùng viewport: cùng ảnh `logo.02siww2-~mq.z.png`, logo 150,11 × 112px, form rộng 382,4px, không có wordmark cũ; ảnh chụp giao diện khớp nhau. Trang đăng nhập và mã ba sidebar khớp upstream; các route dùng chung hai component nên nhận cùng thay đổi.

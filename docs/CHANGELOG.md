@@ -21,6 +21,11 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 
 ## [Unreleased]
 
+### Sửa giao diện logo Toán còn cũ sau đồng bộ (17/12/2026)
+
+- Khôi phục `BrandLogo` và `BrandLogoLockup` đúng bản Tin: logo UNI trơn, cỡ lớn trên trang đăng nhập, dùng chung home và sidebar admin/staff/student; bỏ logo theo theme và chữ «Unicorns Edu» cũ. Đã đối chiếu trang đăng nhập Tin đang chạy với ảnh người dùng gửi.
+- Giữ thương hiệu riêng trong biên lai/email/watermark Toán; thay đổi chỉ thuộc giao diện, không đổi API, quyền hoặc database.
+
 ### Đồng bộ Tin → Toán (17/12/2026)
 
 - Người dùng đã cho phép triển khai lên `math.uniedu.vn`. Preflight bổ sung báo cáo read-only `releaseImpact` cho ba backfill mới trước backup/rehearsal; không thay SQL migration hoặc nới kiểm tra dữ liệu tài chính.

@@ -2,6 +2,7 @@
 
 ## Tổng quan
 
+- **Logo giao diện:** các trang auth của Toán dùng logo UNI và kích thước `BrandLogoLockup variant="auth"` giống Tin (96px trên mobile, 112px từ `sm`), không kèm dòng chữ «Unicorns Edu» cũ. Ảnh logo dùng chung cho các theme; không đổi luồng đăng nhập.
 - **Paths:** `/auth/login`, `/auth/post-login`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/setup-password`, `/verify-email`.
 - **Disabled:** `/auth/register` redirect về `/auth/login`; `POST /auth/register` trả `403`. Đăng ký công khai (email/password + Google OAuth tạo user mới) đã tắt; admin vẫn tạo user qua `POST /users`.
 - **State layer:** TanStack Query (`useMutation`) cho toàn bộ submit flow auth.
