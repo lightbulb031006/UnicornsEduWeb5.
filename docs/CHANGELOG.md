@@ -25,6 +25,7 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 
 - Khôi phục `BrandLogo` và `BrandLogoLockup` đúng bản Tin: logo UNI trơn, cỡ lớn trên trang đăng nhập, dùng chung home và sidebar admin/staff/student; bỏ logo theo theme và chữ «Unicorns Edu» cũ. Đã đối chiếu trang đăng nhập Tin đang chạy với ảnh người dùng gửi.
 - Giữ thương hiệu riêng trong biên lai/email/watermark Toán; thay đổi chỉ thuộc giao diện, không đổi API, quyền hoặc database.
+- Đã triển khai lại lúc 11:36 ngày 17/12 qua [workflow #28](https://github.com/lightbulb031006/UnicornsEduWeb5./actions/runs/49975628656), cả 4 job thành công. Đã tải lại và đối chiếu ảnh trang đăng nhập `math.uniedu.vn` với Tin; logo UNI và kích thước hiển thị khớp nhau.
 
 ### Đồng bộ Tin → Toán (17/12/2026)
 
