@@ -29,7 +29,7 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 - Tổng nạp = tiền nạp thật trừ mọi khoản rút (`loan`), gồm hoàn tiền phụ huynh và lịch sử cũ. Không trừ học phí theo buổi, không chặn số âm và không đổi dữ liệu ví.
 - Đồng nhất dashboard tháng/khoảng ngày, popup lịch sử và Dòng tiền thuần, thống kê năm/học sinh, báo cáo tháng, doanh số CSKH và nạp 21 ngày. Dòng rút trong lịch sử trả số âm; số lần nạp báo cáo giữ điều kiện nạp hợp lệ cũ.
 - Cập nhật giải thích trên web/PDF và domain docs; đổi phiên bản cache dashboard để không dùng tổng cũ sau phát hành. Không thêm migration hoặc đồng bộ các thay đổi ngoài phạm vi từ Tin dev.
-- Đã triển khai lên `math.uniedu.vn` lúc 15:05 ngày 19/12/2026 theo yêu cầu người dùng qua [workflow #29](https://github.com/lightbulb031006/UnicornsEduWeb5./actions/runs/50462134834). Backup/rehearsal đạt, không có migration chờ, counts và digest tài chính trước/sau khớp; API/Web/nginx và public profile Math đã kiểm tra. Chưa xác minh dashboard bằng phiên đăng nhập sau rollout. Xem [ghi chú phát hành](ops/net-wallet-topups-2026-12-19.md).
+- Đã triển khai lên `math.uniedu.vn` lúc 15:05 ngày 19/12/2026 theo yêu cầu người dùng qua [workflow #29](https://github.com/lightbulb031006/UnicornsEduWeb5./actions/runs/50462134834). Backup/rehearsal đạt, không có migration chờ, counts và digest tài chính trước/sau khớp; API/Web/nginx và public profile Math đã kiểm tra. Đã mở dashboard production bằng phiên đăng nhập hiện có, đối chiếu Tổng nạp với DB và kiểm tra popup có đủ khoản rút số âm. Xem [ghi chú phát hành](ops/net-wallet-topups-2026-12-19.md).
 
 
 ### Sửa giao diện logo Toán còn cũ sau đồng bộ (17/12/2026)

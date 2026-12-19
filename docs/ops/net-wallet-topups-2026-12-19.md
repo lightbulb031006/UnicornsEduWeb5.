@@ -31,7 +31,7 @@ Người dùng cho phép deploy sau khi xem kết quả xử lý review và xác
 ## Xác minh sau rollout
 
 - `/auth/login`, `/api/`, `/nginx-health`, `/api/public/app-config`: HTTP 200; profile vẫn `math`.
-- API dashboard không có cookie trả 401 đúng thiết kế. Chưa xác minh giao diện dashboard bằng phiên đăng nhập sau rollout; không coi kiểm tra public là kiểm thử authenticated feature.
+- API dashboard không có cookie trả 401 đúng thiết kế. Sau kiểm tra public, đã mở `/admin/dashboard` production bằng phiên đăng nhập Edge hiện có: Tổng nạp tháng 12 khớp đối soát DB; popup hiển thị đủ 5 khoản rút với amount âm, nhãn luỹ kế và công thức mới. Đã đóng popup, giữ tab dashboard để người dùng xem; không nhập hoặc thay đổi dữ liệu.
 - Query SQL/Prisma read-only sau phát hành vẫn khớp tổng lịch sử có dấu và tổng theo học sinh. Không thao tác nạp/rút hoặc sửa dữ liệu để kiểm thử production.
 - Asset của trang đăng nhập không đổi ở lần này; không dùng tên chunk trang public làm bằng chứng cho thay đổi route protected.
 - Chi tiết log, bản đối chiếu invariants và snapshot tài chính giữ trong `.scratch/wallet-review-20261218/`, không đưa dữ liệu tài chính thô vào Git.
