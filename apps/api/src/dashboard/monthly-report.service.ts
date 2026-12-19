@@ -13,6 +13,10 @@ import {
   FIRST_WALLET_TOP_UP_SQL,
   QUALIFYING_TOP_UP_WHERE_SQL,
 } from './first-wallet-top-up.sql';
+import {
+  netTopupAmountSql,
+  netTopupWhereSql,
+} from '../common/wallet-net-topup';
 import { OLD_DROPPED_STUDENT_WHERE_SQL } from './dropped-student.sql';
 
 export interface MonthlyReportStudentInput {
@@ -27,10 +31,10 @@ export interface MonthlyReportStudentInput {
 
 export interface MonthlyReportTopUpInput {
   studentId: string;
-  /** Nạp hợp lệ trong tháng báo cáo. */
+  /** Tiền nạp thật trừ rút trong tháng; số lần vẫn đếm nạp hợp lệ. */
   inMonthAmount: number;
   inMonthCount: number;
-  /** Nạp hợp lệ từ lần nạp đầu tới hết tháng báo cáo. */
+  /** Tiền nạp thật trừ rút cộng dồn đến hết tháng báo cáo. */
   toMonthEndAmount: number;
 }
 
@@ -180,7 +184,8 @@ export function buildAdminMonthlyReport(
       student.status === 'active' ||
       input.firstTopUpInMonth.has(student.id) ||
       droppedStudents.includes(student) ||
-      (topUpByStudent.get(student.id)?.inMonthCount ?? 0) > 0
+      (topUpByStudent.get(student.id)?.inMonthCount ?? 0) > 0 ||
+      (topUpByStudent.get(student.id)?.inMonthAmount ?? 0) !== 0
     ) {
       staffIds.add(student.customerCareStaffId);
     }
@@ -347,15 +352,16 @@ export class MonthlyReportService {
       >(Prisma.sql`
         SELECT
           wallet_transactions_history.student_id AS student_id,
-          SUM(wallet_transactions_history.amount)
+          SUM(${netTopupAmountSql()})
             FILTER (WHERE wallet_transactions_history.created_at >= ${monthStart})
             AS in_month_amount,
           COUNT(*)
-            FILTER (WHERE wallet_transactions_history.created_at >= ${monthStart})
+            FILTER (WHERE wallet_transactions_history.created_at >= ${monthStart}
+              AND (${QUALIFYING_TOP_UP_WHERE_SQL}))
             AS in_month_count,
-          SUM(wallet_transactions_history.amount) AS to_month_end_amount
+          SUM(${netTopupAmountSql()}) AS to_month_end_amount
         FROM wallet_transactions_history
-        WHERE ${QUALIFYING_TOP_UP_WHERE_SQL}
+        WHERE ${netTopupWhereSql()}
           AND wallet_transactions_history.created_at < ${monthEnd}
         GROUP BY wallet_transactions_history.student_id
       `),

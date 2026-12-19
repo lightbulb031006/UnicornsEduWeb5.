@@ -52,7 +52,7 @@ export const FINANCE_METRIC_GLOSSARY: MetricGlossaryItem[] = [
   {
     term: "Tổng nạp",
     definition:
-      "Tổng tiền phụ huynh/học viên nạp vào ví trong tháng. Đây chưa phải doanh thu — tiền nạp có thể dùng dần cho nhiều buổi học sau.",
+      "Tiền nạp thật trừ mọi khoản rút trong tháng, bao gồm hoàn tiền phụ huynh. Không tính hoàn/miễn học phí nội bộ; học phí theo buổi không trừ vào chỉ số này.",
   },
 ];
 

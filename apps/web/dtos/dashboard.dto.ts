@@ -235,6 +235,8 @@ export interface AdminDashboardFinancialDetail {
   title: string;
   description: string;
   amount: number;
+  /** Danh sách nạp/rút đã rút gọn; tổng vẫn tính toàn bộ. */
+  itemsTruncated?: boolean;
   sources: AdminDashboardFinancialDetailSource[];
   items: AdminDashboardFinancialDetailItem[];
   emptyState: string;

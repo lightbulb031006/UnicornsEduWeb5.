@@ -187,8 +187,8 @@ export function StudentDemographicsContent({
           : "Khoá của học sinh = khoá các lớp đang ghi danh. "}
         Doanh thu = học phí đã học {timeWord}, gán theo khoá của lớp có buổi học. Lợi nhuận khoá = học phí − trợ cấp gia
         sư − quản lý lớp − CSKH {timeWord}, tính trên toàn bộ học sinh (không theo lọc trạng thái). Tỷ trọng lợi nhuận = LN khoá / tổng LN tất cả khoá.
-        Biên lợi nhuận khoá = LN khoá / doanh thu khoá đó. Tổng nạp = tiền nạp
-        ví {timeWord}, là dòng tiền vào, khác doanh thu.
+        Biên lợi nhuận khoá = LN khoá / doanh thu khoá đó. Tổng nạp = tiền cộng
+        thật trừ khoản rút {timeWord} của các học sinh đang được thống kê, theo ngày giao dịch ví; không trừ học phí theo buổi. Số này có thể khác dashboard do phạm vi học sinh và ngày lọc.
       </p>
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as DemographicsTab)} className="gap-3">

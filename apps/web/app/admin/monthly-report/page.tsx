@@ -146,7 +146,7 @@ export default function AdminMonthlyReportPage() {
                   mọi lớp). Chỉ cũ nghỉ được trừ vào tăng ròng và nằm ở Phụ lục B; thử nghỉ chỉ đếm riêng.
                 </li>
                 <li>
-                  Ma trận doanh thu dùng Học phí đã học trong tháng; bảng CSKH và Phụ lục A dùng Tổng nạp (tiền nạp vào ví).
+                  Ma trận doanh thu dùng Học phí đã học trong tháng; bảng CSKH và Phụ lục A dùng Tổng nạp (tiền nạp thật trừ rút).
                 </li>
                 <li>Số liệu tính lúc {formatVnDateTime(report.generatedAt)}; trạng thái học sinh có thể đổi sau đó.</li>
               </ul>

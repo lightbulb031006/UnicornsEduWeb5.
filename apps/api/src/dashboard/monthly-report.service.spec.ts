@@ -1,8 +1,10 @@
 import {
   buildAdminMonthlyReport,
+  MonthlyReportService,
   type MonthlyReportInput,
   type MonthlyReportStudentInput,
 } from './monthly-report.service';
+import { Prisma } from '../../generated/client';
 
 const monthStart = new Date('2026-09-01T00:00:00.000Z');
 const monthEnd = new Date('2026-10-01T00:00:00.000Z');
@@ -331,5 +333,59 @@ describe('buildAdminMonthlyReport', () => {
       earlyDropCount: 1,
       earlyDropOldCount: 0,
     });
+  });
+});
+
+describe('MonthlyReportService net deposit SQL', () => {
+  it('uses net deposits for amounts and counts only deposit transactions', async () => {
+    const prisma = {
+      studentInfo: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+    };
+    const service = new MonthlyReportService(prisma as never);
+    await service.getAdminMonthlyReport({ month: '12', year: '2026' });
+    const queries = prisma.$queryRaw.mock.calls.map(
+      ([query]) => query as Prisma.Sql,
+    );
+    const totals = queries.find((query) =>
+      query.sql.includes('AS in_month_count'),
+    )!;
+    expect(totals.sql).toContain("type::text = 'loan'");
+    expect(totals.sql).toContain("type::text = 'loan' THEN -COALESCE(");
+    expect(totals.sql).toContain(
+      'student_wallet_direct_topup_requests.status::text',
+    );
+    expect(totals.sql).toContain('earlier_wallet_transaction');
+    expect(totals.values).toContainEqual(new Date('2026-12-01T00:00:00Z'));
+    expect(totals.values).toContainEqual(new Date('2027-01-01T00:00:00Z'));
+  });
+});
+
+describe('withdrawal-only customer-care row', () => {
+  it('keeps an inactive student cash refund in staff totals even with zero deposits', () => {
+    const input = buildInput({
+      students: [
+        student({
+          id: 'refund-only',
+          status: 'inactive',
+          customerCareStaffId: 'refund-staff',
+        }),
+      ],
+      firstTopUpInMonth: new Map(),
+      topUps: [
+        {
+          studentId: 'refund-only',
+          inMonthAmount: -1_000_000,
+          inMonthCount: 0,
+          toMonthEndAmount: 0,
+        },
+      ],
+    });
+    const report = buildAdminMonthlyReport(input);
+    expect(report.customerCare).toHaveLength(1);
+    expect(report.customerCare[0].totalTopUpInMonth).toBe(-1_000_000);
+    expect(
+      report.customerCare.reduce((sum, row) => sum + row.totalTopUpInMonth, 0),
+    ).toBe(report.kpi.totalTopUpInMonth);
   });
 });

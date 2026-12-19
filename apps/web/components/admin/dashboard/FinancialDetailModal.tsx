@@ -182,6 +182,8 @@ function FinancialDetailModalContent({
         <p className="mt-2 text-sm leading-6 text-text-secondary">{detail.description}</p>
       </section>
 
+      {detail.itemsTruncated ? <p role="status" className="text-sm text-text-muted">Danh sách nạp/rút đã được rút gọn; số tổng vẫn tính đầy đủ giao dịch trong kỳ.</p> : null}
+
       {detail.sources.length > 0 ? (
         <section className="space-y-3">
           <div className="flex items-center gap-2">

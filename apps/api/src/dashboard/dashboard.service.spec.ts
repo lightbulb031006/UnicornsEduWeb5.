@@ -398,6 +398,7 @@ describe('DashboardService CSKH dashboard clarity', () => {
     prisma.walletTransactionsHistory.groupBy.mockResolvedValue([
       {
         studentId: 'student-1',
+        type: 'topup',
         _sum: { amount: 1200000 },
       },
     ]);

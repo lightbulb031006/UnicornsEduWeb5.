@@ -1,3 +1,8 @@
+import {
+  NET_TOPUP_PRISMA_WHERE,
+  signedNetTopupAmount,
+  sumNetTopupByStudentId,
+} from '../common/wallet-net-topup';
 import { hasSaleCsHeadAccess } from 'src/common/sale-cs-head-access';
 import {
   BadRequestException,
@@ -13,7 +18,6 @@ import {
   StudentClassStatus,
   StudentStatus,
   UserRole,
-  WalletTransactionType,
 } from 'generated/enums';
 import type {
   CustomerCareBulkPaymentStatusUpdateResultDto,
@@ -487,16 +491,16 @@ export class CustomerCareService {
     since.setDate(since.getDate() - RECENT_TOP_UP_DAYS);
 
     const rows = await this.prisma.walletTransactionsHistory.groupBy({
-      by: ['studentId'],
+      by: ['studentId', 'type'],
       where: {
         studentId: { in: studentIds },
-        type: WalletTransactionType.topup,
+        ...NET_TOPUP_PRISMA_WHERE,
         createdAt: { gte: since },
       },
       _sum: { amount: true },
     });
 
-    return new Map(rows.map((row) => [row.studentId, row._sum.amount ?? 0]));
+    return sumNetTopupByStudentId(rows);
   }
 
   async getTopUpHistoryByStaffId(
@@ -526,7 +530,7 @@ export class CustomerCareService {
         ? Math.min(parsedLimit, 100)
         : 20;
     const where = {
-      type: WalletTransactionType.topup,
+      ...NET_TOPUP_PRISMA_WHERE,
       student: {
         customerCareServices: {
           staffId: accessibleStaffId,
@@ -534,12 +538,16 @@ export class CustomerCareService {
       },
     };
     const total = await this.prisma.walletTransactionsHistory.count({ where });
-    const totalAmountAggregate =
-      await this.prisma.walletTransactionsHistory.aggregate({
-        where,
-        _sum: { amount: true },
-      });
-    const totalAmount = totalAmountAggregate._sum.amount ?? 0;
+    const totals = await this.prisma.walletTransactionsHistory.groupBy({
+      by: ['type'],
+      where,
+      _sum: { amount: true },
+    });
+    const totalAmount = totals.reduce(
+      (sum, row) =>
+        sum + signedNetTopupAmount({ type: row.type, amount: row._sum.amount }),
+      0,
+    );
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const safePage = Math.min(page, totalPages);
     const skip = (safePage - 1) * limit;
@@ -552,6 +560,7 @@ export class CustomerCareService {
       select: {
         id: true,
         studentId: true,
+        type: true,
         amount: true,
         note: true,
         date: true,
@@ -570,7 +579,7 @@ export class CustomerCareService {
         id: transaction.id,
         studentId: transaction.student.id,
         studentName: transaction.student.fullName ?? '',
-        amount: transaction.amount,
+        amount: signedNetTopupAmount(transaction),
         note: transaction.note ?? null,
         date: transaction.date.toISOString(),
         createdAt: transaction.createdAt.toISOString(),

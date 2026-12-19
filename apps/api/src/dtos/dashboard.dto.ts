@@ -120,7 +120,8 @@ export class GetAdminTopupHistoryQueryDto {
   year?: string;
 
   @ApiPropertyOptional({
-    description: 'Maximum number of topup rows returned.',
+    description:
+      'Maximum number of deposit/withdrawal rows returned (withdrawals have negative amounts).',
     example: 100,
   })
   @IsOptional()
@@ -684,6 +685,8 @@ export interface AdminDashboardFinancialDetailDto {
   title: string;
   description: string;
   amount: number;
+  /** Danh sách nạp/rút đã rút gọn; tổng vẫn tính toàn bộ. */
+  itemsTruncated?: boolean;
   sources: AdminDashboardFinancialDetailSourceDto[];
   items: AdminDashboardFinancialDetailItemDto[];
   emptyState: string;
@@ -1138,7 +1141,7 @@ export class GetAdminMonthlyReportQueryDto {
 }
 
 export interface MonthlyReportKpiDto {
-  /** Tổng nạp ví hợp lệ (QR completed + nạp thẳng approved) trong tháng. */
+  /** Tiền nạp thật trừ rút trong tháng; số lần nạp giữ điều kiện nạp hợp lệ cũ. */
   totalTopUpInMonth: number;
   topUpTransactionCount: number;
   /** Học sinh đang học tại lúc xem (snapshot). */

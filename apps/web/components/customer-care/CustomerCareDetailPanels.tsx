@@ -1066,7 +1066,7 @@ export default function CustomerCareDetailPanels({
                 </p>
               ) : paymentHistory.length === 0 ? (
                 <p className="text-sm text-text-muted">
-                  Chưa có khoản nạp tiền.
+                  Chưa có giao dịch nạp/rút tiền.
                 </p>
               ) : (
                 <ul className="divide-y divide-border-subtle">
@@ -1593,7 +1593,7 @@ export default function CustomerCareDetailPanels({
             <h2 className="text-base font-medium text-text-primary">
               Thanh Toán{" "}
               <span className="font-normal text-text-muted">
-                (tổng thanh toán: {formatCurrency(topUpTotalAmount)})
+                (tổng nạp sau rút: {formatCurrency(topUpTotalAmount)})
               </span>
             </h2>
           </div>
@@ -1613,7 +1613,7 @@ export default function CustomerCareDetailPanels({
           )}
           {!topUpHistoryLoading && !topUpHistoryError && topUpHistory.length === 0 && (
             <div className="rounded-[1.5rem] border border-border-default bg-bg-surface p-6 text-center text-sm text-text-muted shadow-sm">
-              Chưa có khoản nạp tiền từ học sinh đang chăm sóc.
+              Chưa có giao dịch nạp/rút tiền từ học sinh đang chăm sóc.
             </div>
           )}
           {!topUpHistoryLoading && !topUpHistoryError && topUpHistory.length > 0 && (
@@ -1642,8 +1642,8 @@ export default function CustomerCareDetailPanels({
                           <span className="min-w-0 break-words">{item.studentName || "—"}</span>
                         </Link>
                       </div>
-                      <span className="shrink-0 text-right text-base font-semibold tabular-nums text-success">
-                        +{formatCurrency(item.amount)}
+                      <span className={cn("shrink-0 text-right text-base font-semibold tabular-nums", item.amount < 0 ? "text-error" : "text-success")}>
+                        {item.amount > 0 ? "+" : ""}{formatCurrency(item.amount)}
                       </span>
                     </div>
                     <p className="mt-3 break-words text-sm text-text-secondary">
@@ -1692,8 +1692,8 @@ export default function CustomerCareDetailPanels({
                             {item.studentName || "—"}
                           </Link>
                         </td>
-                        <td className="px-3 py-3 text-right tabular-nums font-semibold text-success">
-                          +{formatCurrency(item.amount)}
+                        <td className={cn("px-3 py-3 text-right tabular-nums font-semibold", item.amount < 0 ? "text-error" : "text-success")}>
+                          {item.amount > 0 ? "+" : ""}{formatCurrency(item.amount)}
                         </td>
                         <td className="max-w-[32rem] break-words px-3 py-3 text-text-secondary">
                           {item.note?.trim() || "—"}

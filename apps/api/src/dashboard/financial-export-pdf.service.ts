@@ -26,7 +26,7 @@ export class FinancialExportPdfService {
 
   private renderSummaryTable(payload: AdminDashboardFinancialExportDto) {
     const rows: Array<[string, number]> = [
-      ['Tổng nạp (Dòng tiền vào)', payload.summary.topup],
+      ['Tổng nạp (đã trừ rút)', payload.summary.topup],
       ['Học phí đã học (Doanh thu)', payload.summary.revenue],
       ['Chi phí nhân sự', payload.summary.personnelCost],
       ['Chi phí khác', payload.summary.otherCost],

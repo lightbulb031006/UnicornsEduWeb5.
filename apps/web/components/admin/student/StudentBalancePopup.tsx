@@ -296,7 +296,7 @@ export default function StudentBalancePopup({
             }),
       onSuccess: async () => {
         await Promise.all(
-          queryKeysToInvalidate.map((queryKey) =>
+          [...queryKeysToInvalidate, ["dashboard"], ["staff", "self"], ["customer-care"]].map((queryKey) =>
             queryClient.invalidateQueries({ queryKey }),
           ),
         );
@@ -500,6 +500,8 @@ export default function StudentBalancePopup({
                     </div>
                   ))}
                 </div>
+
+                {directBalanceChangeSelected && mode === "topup" ? <p className="mt-4 text-sm text-text-muted">Chỉ nạp khi đã nhận tiền. Hoàn hoặc miễn học phí cần điều chỉnh ở buổi học, không ghi thành tiền nạp mới.</p> : null}
 
                 {directBalanceChangeSelected ? (
                   <label className="mt-4 flex flex-col gap-1 text-sm text-text-secondary">

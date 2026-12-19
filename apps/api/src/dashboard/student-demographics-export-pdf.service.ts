@@ -1122,7 +1122,7 @@ export class StudentDemographicsExportPdfService {
 
   <ul class="glossary">
     <li><strong>Doanh thu</strong>: học phí đã học — tổng <em>attendance.tuition_fee</em> của các buổi có mặt / vắng có phép, ${timeWord} (cùng định nghĩa KPI Doanh thu trên dashboard), gán theo khoá của lớp có buổi học.</li>
-    <li><strong>Tổng nạp</strong>: tổng tiền nạp ví (<em>topup</em>) ${timeWord} của học sinh — là dòng tiền vào, khác doanh thu.</li>
+    <li><strong>Tổng nạp</strong>: tiền nạp thật trừ khoản rút ${timeWord} của các học sinh trong bộ lọc, theo ngày giao dịch ví; có thể khác dashboard do phạm vi học sinh và ngày lọc. Không trừ học phí theo buổi.</li>
     <li><strong>Khoá của học sinh</strong>: khoá của các lớp học sinh đang ghi danh; học sinh nhiều khoá được đếm ở mỗi khoá nên tổng các cột khoá có thể lớn hơn tổng HS.</li>
     <li><strong>Tuổi</strong> = năm ${currentYear} − năm sinh.</li>
   </ul>

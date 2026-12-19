@@ -116,7 +116,7 @@ const SNAPSHOT_FINANCIAL_ROW_KEYS = new Set<AdminDashboardFinancialDetailRowKey>
 ]);
 
 const FINANCIAL_ROW_LABELS: Record<Exclude<AdminDashboardFinancialDetailRowKey, "customer-source">, string> = {
-  topup: "Tổng nạp (Dòng tiền vào)",
+  topup: "Tổng nạp (đã trừ rút)",
   revenue: "Học phí đã học (Doanh thu)",
   prepaid: "Học phí chưa dạy (Ví dương)",
   uncollected: "Học phí chưa thu (Ví âm)",

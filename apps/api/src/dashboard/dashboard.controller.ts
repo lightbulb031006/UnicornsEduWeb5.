@@ -192,7 +192,7 @@ export class DashboardController {
   @ApiOperation({
     summary: 'Get topup history in selected month',
     description:
-      'Return wallet topup rows and cumulative totals for the selected period.',
+      'Return wallet deposits and withdrawals with signed amounts and net cumulative totals for the selected period.',
   })
   @ApiQuery({
     name: 'month',

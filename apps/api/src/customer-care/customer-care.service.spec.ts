@@ -1,3 +1,4 @@
+import { NET_TOPUP_PRISMA_WHERE } from '../common/wallet-net-topup';
 jest.mock('src/prisma/prisma.service', () => ({
   PrismaService: class PrismaServiceMock {},
 }));
@@ -89,6 +90,7 @@ describe('CustomerCareService', () => {
     mockPrisma.walletTransactionsHistory.groupBy.mockResolvedValue([
       {
         studentId: 'student-1',
+        type: WalletTransactionType.topup,
         _sum: { amount: 499_000 },
       },
     ]);
@@ -122,10 +124,10 @@ describe('CustomerCareService', () => {
     );
     expect(mockPrisma.walletTransactionsHistory.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
-        by: ['studentId'],
+        by: ['studentId', 'type'],
         where: expect.objectContaining({
           studentId: { in: ['student-1'] },
-          type: WalletTransactionType.topup,
+          ...NET_TOPUP_PRISMA_WHERE,
         }),
         _sum: { amount: true },
       }),
@@ -221,13 +223,15 @@ describe('CustomerCareService', () => {
     const date = new Date('2026-05-15T00:00:00.000Z');
     mockPrisma.staffInfo.findUnique.mockResolvedValue({ id: 'staff-1' });
     mockPrisma.walletTransactionsHistory.count.mockResolvedValue(11);
-    mockPrisma.walletTransactionsHistory.aggregate.mockResolvedValue({
-      _sum: { amount: 4_500_000 },
-    });
+    mockPrisma.walletTransactionsHistory.groupBy.mockResolvedValue([
+      { type: WalletTransactionType.topup, _sum: { amount: 4_500_000 } },
+      { type: WalletTransactionType.loan, _sum: { amount: 500_000 } },
+    ]);
     mockPrisma.walletTransactionsHistory.findMany.mockResolvedValue([
       {
         id: 'topup-1',
         studentId: 'student-1',
+        type: WalletTransactionType.topup,
         amount: 500_000,
         note: 'NAPVI student-1 class-1',
         date,
@@ -247,7 +251,7 @@ describe('CustomerCareService', () => {
     );
 
     const expectedWhere = {
-      type: WalletTransactionType.topup,
+      ...NET_TOPUP_PRISMA_WHERE,
       student: {
         customerCareServices: {
           staffId: 'staff-1',
@@ -257,12 +261,11 @@ describe('CustomerCareService', () => {
     expect(mockPrisma.walletTransactionsHistory.count).toHaveBeenCalledWith({
       where: expectedWhere,
     });
-    expect(mockPrisma.walletTransactionsHistory.aggregate).toHaveBeenCalledWith(
-      {
-        where: expectedWhere,
-        _sum: { amount: true },
-      },
-    );
+    expect(mockPrisma.walletTransactionsHistory.groupBy).toHaveBeenCalledWith({
+      by: ['type'],
+      where: expectedWhere,
+      _sum: { amount: true },
+    });
     expect(mockPrisma.walletTransactionsHistory.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expectedWhere,
@@ -283,8 +286,35 @@ describe('CustomerCareService', () => {
           createdAt: createdAt.toISOString(),
         },
       ],
-      meta: { total: 11, page: 2, limit: 10, totalAmount: 4_500_000 },
+      meta: { total: 11, page: 2, limit: 10, totalAmount: 4_000_000 },
     });
+  });
+
+  it('returns signed withdrawals and a negative net deposit total', async () => {
+    mockPrisma.staffInfo.findUnique.mockResolvedValue({ id: 'staff-1' });
+    mockPrisma.walletTransactionsHistory.count.mockResolvedValue(1);
+    mockPrisma.walletTransactionsHistory.groupBy.mockResolvedValue([
+      { type: WalletTransactionType.topup, _sum: { amount: 1_000_000 } },
+      { type: WalletTransactionType.loan, _sum: { amount: 1_500_000 } },
+    ]);
+    mockPrisma.walletTransactionsHistory.findMany.mockResolvedValue([
+      {
+        id: 'withdrawal',
+        type: WalletTransactionType.loan,
+        amount: 1_500_000,
+        note: 'Hoàn tiền phụ huynh',
+        date: new Date('2026-12-18'),
+        createdAt: new Date('2026-12-18'),
+        student: { id: 'student-1', fullName: 'Student' },
+      },
+    ]);
+    const result = await service.getTopUpHistoryByStaffId(
+      'admin-user',
+      UserRole.admin,
+      'staff-1',
+    );
+    expect(result.meta.totalAmount).toBe(-500_000);
+    expect(result.data[0].amount).toBe(-1_500_000);
   });
 
   it('returns hybrid commission summary when month is provided', async () => {

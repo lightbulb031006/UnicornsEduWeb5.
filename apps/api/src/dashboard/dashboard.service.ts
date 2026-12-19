@@ -29,6 +29,13 @@ import {
 } from 'generated/enums';
 import { hasTrainingAccess } from 'src/common/training-access';
 import {
+  NET_TOPUP_PRISMA_WHERE,
+  netTopupAmountSql,
+  netTopupWhereSql,
+  signedNetTopupAmount,
+  sumNetTopupByStudentId,
+} from '../common/wallet-net-topup';
+import {
   type AdminDashboardActionAlertDto,
   type AdminDashboardActionAlertListDto,
   type AdminDashboardBreakdownItemDto,
@@ -1019,7 +1026,7 @@ function buildCacheKey(scope: string, params: Record<string, number | string>) {
     searchParams.set(key, String(value));
   }
 
-  return `dashboard:${scope}:${searchParams.toString()}`;
+  return `dashboard:net-topup-v2:${scope}:${searchParams.toString()}`;
 }
 
 function buildTodayRange() {
@@ -1168,9 +1175,9 @@ export class DashboardService {
     const [row] = await this.prisma.$queryRaw<AggregateMoneySqlRow[]>(
       Prisma.sql`
         SELECT
-          COALESCE(SUM(COALESCE(wallet_transactions_history.amount, 0)), 0) AS "totalAmount"
+          COALESCE(SUM(${netTopupAmountSql()}), 0) AS "totalAmount"
         FROM wallet_transactions_history
-        WHERE wallet_transactions_history.type::text = 'topup'
+        WHERE ${netTopupWhereSql()}
           AND wallet_transactions_history.created_at >= ${params.monthStart}
           AND wallet_transactions_history.created_at < ${params.monthEnd}
       `,
@@ -3205,12 +3212,12 @@ export class DashboardService {
         },
       }),
       this.prisma.walletTransactionsHistory.groupBy({
-        by: ['studentId'],
+        by: ['studentId', 'type'],
         where: {
           studentId: {
             in: normalizedStudentIds,
           },
-          type: WalletTransactionType.topup,
+          ...NET_TOPUP_PRISMA_WHERE,
           createdAt: {
             gte: range.monthStart,
             lt: range.monthEnd,
@@ -3230,9 +3237,9 @@ export class DashboardService {
         ]),
       ),
       topupByStudentId: new Map(
-        topupRows.map((row) => [
-          row.studentId,
-          normalizeMoneyAmount(row._sum.amount),
+        [...sumNetTopupByStudentId(topupRows)].map(([studentId, amount]) => [
+          studentId,
+          normalizeMoneyAmount(amount),
         ]),
       ),
     };
@@ -3327,7 +3334,7 @@ export class DashboardService {
         (item) =>
           item.activeStudentCount > 0 ||
           item.learnedTuitionTotal > 0 ||
-          item.topupTotal > 0,
+          item.topupTotal !== 0,
       )
       .sort((left, right) => {
         if (right.topupTotal !== left.topupTotal) {
@@ -3858,12 +3865,12 @@ export class DashboardService {
       Prisma.sql`
         SELECT
           customer_care_service.staff_id AS "staffId",
-          COALESCE(SUM(COALESCE(wallet_transactions_history.amount, 0)), 0) AS "monthlyRevenue"
+          COALESCE(SUM(${netTopupAmountSql()}), 0) AS "monthlyRevenue"
         FROM wallet_transactions_history
         INNER JOIN customer_care_service
           ON customer_care_service.student_id = wallet_transactions_history.student_id
         WHERE customer_care_service.staff_id IN (${Prisma.join(staffIds)})
-          AND wallet_transactions_history.type::text = 'topup'
+          AND ${netTopupWhereSql()}
           AND wallet_transactions_history.created_at >= ${range.monthStart}
           AND wallet_transactions_history.created_at < ${range.monthEnd}
         GROUP BY customer_care_service.staff_id
@@ -5433,16 +5440,22 @@ export class DashboardService {
         switch (query.rowKey) {
           case 'topup': {
             const topupQuery = period.isDateRange
-              ? this.getAdminTopupHistory({
-                  dateFrom: period.dateFrom,
-                  dateTo: period.dateTo,
-                  limit,
-                })
-              : this.getAdminTopupHistory({
-                  month: period.month,
-                  year: period.year,
-                  limit,
-                });
+              ? this.getAdminTopupHistory(
+                  {
+                    dateFrom: period.dateFrom,
+                    dateTo: period.dateTo,
+                    limit: limit + 1,
+                  },
+                  true,
+                )
+              : this.getAdminTopupHistory(
+                  {
+                    month: period.month,
+                    year: period.year,
+                    limit: limit + 1,
+                  },
+                  true,
+                );
 
             const [amount, history] = await Promise.all([
               this.getMonthlyTopupTotal({
@@ -5454,28 +5467,29 @@ export class DashboardService {
 
             return {
               rowKey: query.rowKey,
-              title: 'Chi tiết Tổng nạp (Dòng tiền vào)',
-              description: `Các giao dịch nạp tiền, nộp học phí phát sinh trong ${periodLabel}.`,
+              title: 'Chi tiết Tổng nạp (đã trừ rút)',
+              description: `Tiền nạp thật trừ mọi khoản rút khỏi ví trong ${periodLabel}, bao gồm hoàn tiền phụ huynh.`,
               amount,
               sources: [
                 {
                   key: 'topup-total',
                   label: `Nạp ví trong ${periodLabel}`,
                   amount,
-                  note: `Tổng tiền mặt thực tế phụ huynh/học sinh đã nạp vào tài khoản.`,
-                  tone: 'positive',
+                  note: `Tiền nạp thật trừ tiền rút khỏi ví trong kỳ; không trừ học phí theo buổi.`,
+                  tone: 'neutral',
                 },
               ],
-              items: history.map<AdminDashboardFinancialDetailItemDto>(
-                (item) => ({
+              itemsTruncated: history.length > limit,
+              items: history
+                .slice(0, limit)
+                .map<AdminDashboardFinancialDetailItemDto>((item) => ({
                   id: item.id,
                   label: item.studentName,
                   secondaryLabel: formatDateTimeLabel(item.dateTime),
                   amount: item.amount,
-                  note: `${formatCurrencyLabel(item.cumulativeBefore)} -> ${formatCurrencyLabel(item.cumulativeAfter)}${item.note ? ` • ${item.note}` : ''}`,
-                }),
-              ),
-              emptyState: 'Chưa có giao dịch nạp trong kỳ này.',
+                  note: `Luỹ kế toàn trung tâm từ trước tới nay: ${formatCurrencyLabel(item.cumulativeBefore)} -> ${formatCurrencyLabel(item.cumulativeAfter)}${item.note ? ` • ${item.note}` : ''}`,
+                })),
+              emptyState: 'Chưa có giao dịch nạp hoặc rút trong kỳ này.',
             };
           }
           case 'revenue': {
@@ -6026,15 +6040,15 @@ export class DashboardService {
             const [topupHistory, staffRows, costExtends] = await Promise.all([
               this.prisma.walletTransactionsHistory.findMany({
                 where: {
-                  date: {
+                  createdAt: {
                     gte: period.monthStart,
                     lt: period.monthEnd,
                   },
-                  type: 'topup',
+                  ...NET_TOPUP_PRISMA_WHERE,
                 },
                 include: { student: true },
                 orderBy: { createdAt: 'desc' },
-                take: limit,
+                take: limit + 1,
               }),
               this.getPersonnelStaffCosts(limit, dashboardPeriod),
               this.prisma.costExtend.findMany({
@@ -6061,12 +6075,14 @@ export class DashboardService {
             ]);
 
             const items = [
-              ...topupHistory.map((item) => ({
+              ...topupHistory.slice(0, limit).map((item) => ({
                 id: `topup-${item.id}`,
-                label: `Tiền nạp - Học sinh ${item.student.fullName}`,
+                label: `${item.type === WalletTransactionType.loan ? 'Rút tiền' : 'Tiền nạp'} - Học sinh ${item.student.fullName}`,
                 secondaryLabel: 'Dòng tiền vào',
-                amount: item.amount,
-                note: `Nạp tiền vào ví ngày ${item.date.toISOString().slice(0, 10)} (Thu +)`,
+                amount: signedNetTopupAmount(item),
+                note:
+                  item.note ||
+                  `${item.type === WalletTransactionType.loan ? 'Rút tiền khỏi ví' : 'Nạp tiền vào ví'} ngày ${item.date.toISOString().slice(0, 10)}`,
               })),
               ...staffRows.map((row) => ({
                 id: `staff-${row.staffId}`,
@@ -6087,15 +6103,15 @@ export class DashboardService {
             return {
               rowKey: query.rowKey,
               title: 'Chi tiết Dòng tiền thuần (Thực thu ròng)',
-              description: `Dòng tiền ròng tăng thêm thực tế được tính bằng tổng số tiền nạp thực tế trừ đi các chi phí phát sinh trong ${periodLabel}.`,
+              description: `Tổng nạp đã trừ tiền rút khỏi ví, sau đó trừ chi phí phát sinh trong ${periodLabel}.`,
               amount: monthlyTopupTotal - personnelCost - otherCost,
               sources: [
                 {
                   key: 'total-in-topup',
-                  label: 'Tổng nạp (Dòng tiền vào)',
+                  label: 'Tổng nạp (đã trừ rút)',
                   amount: monthlyTopupTotal,
-                  note: 'Tiền mặt phụ huynh thực tế nạp ví trong kỳ.',
-                  tone: 'positive',
+                  note: 'Tiền nạp thật trừ mọi khoản rút trong kỳ, bao gồm hoàn tiền phụ huynh.',
+                  tone: 'neutral',
                 },
                 {
                   key: 'total-in-personnel',
@@ -6112,6 +6128,7 @@ export class DashboardService {
                   tone: 'negative',
                 },
               ],
+              itemsTruncated: topupHistory.length > limit,
               items,
               emptyState:
                 'Tổng nhận của tháng này chỉ gồm các nguồn cộng trừ ở trên.',
@@ -6124,6 +6141,7 @@ export class DashboardService {
 
   async getAdminTopupHistory(
     query: GetAdminTopupHistoryQueryDto,
+    bypassCache = false,
   ): Promise<AdminDashboardTopupHistoryItemDto[]> {
     const period = resolveFinancialPeriod(query);
     const limit = typeof query.limit === 'number' ? query.limit : 120;
@@ -6140,28 +6158,23 @@ export class DashboardService {
           year: period.year,
         });
 
-    return this.dashboardCacheService.wrapJson({
-      key: cacheKey,
-      cacheType: 'topup-history',
-      loader: async () => {
-        const rows = await this.prisma.$queryRaw<
-          TopupHistorySqlRow[]
-        >(Prisma.sql`
+    const loader = async () => {
+      const rows = await this.prisma.$queryRaw<TopupHistorySqlRow[]>(Prisma.sql`
           WITH topup_rows AS (
             SELECT
               wallet_transactions_history.id,
               wallet_transactions_history.created_at AS "dateTime",
               student_info.full_name AS "studentName",
-              COALESCE(wallet_transactions_history.amount, 0) AS amount,
+              ${netTopupAmountSql()} AS amount,
               wallet_transactions_history.note AS note,
-              SUM(COALESCE(wallet_transactions_history.amount, 0)) OVER (
+              SUM(${netTopupAmountSql()}) OVER (
                 ORDER BY
                   wallet_transactions_history.created_at ASC,
                   wallet_transactions_history.id ASC
               ) AS "cumulativeAfter"
             FROM wallet_transactions_history
             INNER JOIN student_info ON student_info.id = wallet_transactions_history.student_id
-            WHERE wallet_transactions_history.type::text = 'topup'
+            WHERE ${netTopupWhereSql()}
           )
           SELECT
             id,
@@ -6177,28 +6190,33 @@ export class DashboardService {
           LIMIT ${limit}
         `);
 
-        return rows.map((row) => {
-          const dateTime =
-            row.dateTime instanceof Date
-              ? row.dateTime.toISOString()
-              : new Date(row.dateTime).toISOString();
-          const amount = normalizeMoneyAmount(row.amount);
-          const cumulativeAfter = normalizeMoneyAmount(row.cumulativeAfter);
-          const cumulativeBefore = Math.max(0, cumulativeAfter - amount);
+      return rows.map((row) => {
+        const dateTime =
+          row.dateTime instanceof Date
+            ? row.dateTime.toISOString()
+            : new Date(row.dateTime).toISOString();
+        const amount = normalizeMoneyAmount(row.amount);
+        const cumulativeAfter = normalizeMoneyAmount(row.cumulativeAfter);
+        const cumulativeBefore = cumulativeAfter - amount;
 
-          return {
-            id: row.id,
-            dateTime,
-            studentName: row.studentName,
-            amount,
-            note:
-              row.note?.trim() ||
-              `Nạp tiền: +${amount.toLocaleString('vi-VN')}đ`,
-            cumulativeBefore,
-            cumulativeAfter,
-          };
-        });
-      },
+        return {
+          id: row.id,
+          dateTime,
+          studentName: row.studentName,
+          amount,
+          note:
+            row.note?.trim() ||
+            `${amount < 0 ? 'Rút tiền' : 'Nạp tiền'}: ${amount > 0 ? '+' : ''}${amount.toLocaleString('vi-VN')}đ`,
+          cumulativeBefore,
+          cumulativeAfter,
+        };
+      });
+    };
+    if (bypassCache) return loader();
+    return this.dashboardCacheService.wrapJson({
+      key: cacheKey,
+      cacheType: 'topup-history',
+      loader,
     });
   }
 
@@ -6669,9 +6687,9 @@ export class DashboardService {
             monthly_topup AS (
               SELECT
                 date_trunc('month', wallet_transactions_history.created_at)::date AS month_start,
-                COALESCE(SUM(COALESCE(wallet_transactions_history.amount, 0)), 0) AS amount
+                COALESCE(SUM(${netTopupAmountSql()}), 0) AS amount
               FROM wallet_transactions_history
-              WHERE wallet_transactions_history.type::text = 'topup'
+              WHERE ${netTopupWhereSql()}
                 AND wallet_transactions_history.created_at >= ${periodStartDate}
                 AND wallet_transactions_history.created_at < ${periodEndExclusiveDate}
               GROUP BY 1
@@ -6878,9 +6896,9 @@ export class DashboardService {
             LEFT JOIN (
               SELECT
                 student_id,
-                COALESCE(SUM(amount), 0) AS "totalTopup"
+                COALESCE(SUM(${netTopupAmountSql(null)}), 0) AS "totalTopup"
               FROM wallet_transactions_history
-              WHERE type::text = 'topup' AND amount > 0
+              WHERE ${netTopupWhereSql(null)} AND amount > 0
                 ${topupInPeriod}
               GROUP BY student_id
             ) wt ON wt.student_id = si.id

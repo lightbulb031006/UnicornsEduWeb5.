@@ -1,3 +1,7 @@
+import {
+  NET_TOPUP_PRISMA_WHERE,
+  sumNetTopupByStudentId,
+} from '../common/wallet-net-topup';
 import { UniojStudentSyncService } from 'src/unioj-student-sync/unioj-student-sync.service';
 import { StudentAccessSyncService } from 'src/student-access-sync/student-access-sync.service';
 import { MoodleStudentSyncService } from 'src/moodle-student-sync/moodle-student-sync.service';
@@ -1587,16 +1591,16 @@ export class StudentService {
     since.setDate(since.getDate() - RECENT_TOP_UP_DAYS);
 
     const rows = await this.prisma.walletTransactionsHistory.groupBy({
-      by: ['studentId'],
+      by: ['studentId', 'type'],
       where: {
         studentId: { in: studentIds },
-        type: WalletTransactionType.topup,
+        ...NET_TOPUP_PRISMA_WHERE,
         createdAt: { gte: since },
       },
       _sum: { amount: true },
     });
 
-    return new Map(rows.map((row) => [row.studentId, row._sum.amount ?? 0]));
+    return sumNetTopupByStudentId(rows);
   }
 
   async getStudentById(id: string, access?: StudentDetailAccess) {
@@ -2624,6 +2628,10 @@ export class StudentService {
         where: { id: studentId },
         data: { accountBalance: { increment: normalizedAmount } },
         include: studentDetailInclude,
+      });
+
+      await tx.dashboardCache.deleteMany({
+        where: { cacheKey: { startsWith: 'dashboard:' } },
       });
 
       if (auditActor && beforeValue) {

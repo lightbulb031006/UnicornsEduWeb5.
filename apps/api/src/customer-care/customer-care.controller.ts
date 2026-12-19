@@ -126,7 +126,7 @@ export class CustomerCareController {
   @ApiOperation({
     summary: 'List top-up history for students in customer care',
     description:
-      'Wallet top-up transactions for students assigned to this customer-care staff, sorted newest first.',
+      'Wallet deposits and withdrawals for students assigned to this customer-care staff, sorted newest first. Withdrawals have negative amounts; totalAmount is deposits minus withdrawals.',
   })
   @ApiParam({ name: 'staffId', description: 'Staff ID' })
   @ApiQuery({

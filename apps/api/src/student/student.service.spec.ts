@@ -62,6 +62,7 @@ const mockCreateSignedStorageUrl =
 
 describe('StudentService', () => {
   const mockPrisma = {
+    dashboardCache: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     uniojStudentSyncEvent: {
       create: jest.fn(),
     },
@@ -214,8 +215,10 @@ describe('StudentService', () => {
     mockPrisma.walletTransactionsHistory.groupBy.mockResolvedValue([
       {
         studentId: 'student-1',
-        _sum: { amount: 299_000 },
+        type: 'topup',
+        _sum: { amount: 399_000 },
       },
+      { studentId: 'student-1', type: 'loan', _sum: { amount: 100_000 } },
     ]);
 
     await expect(service.getStudents({ page: 1, limit: 20 })).resolves.toEqual({
@@ -564,6 +567,9 @@ describe('StudentService', () => {
     expect(walletCreateArg?.data.note).toContain(
       'Lý do: Phụ huynh chuyển khoản ngoài SePay',
     );
+    expect(mockPrisma.dashboardCache.deleteMany).toHaveBeenCalledWith({
+      where: { cacheKey: { startsWith: 'dashboard:' } },
+    });
   });
 
   it('creates a SePay top-up order for assistant staff and stores creator metadata', async () => {

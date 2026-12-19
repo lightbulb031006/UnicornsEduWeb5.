@@ -331,6 +331,7 @@ function NetPill({ value }: { value: number }) {
 
 export function MonthlyReportCustomerCareTable({ rows }: { rows: MonthlyReportCustomerCareRow[] }) {
   const totalTopUp = rows.reduce((total, row) => total + row.totalTopUpInMonth, 0);
+  const showShares = totalTopUp > 0 && rows.every((row) => row.totalTopUpInMonth >= 0);
   if (rows.length === 0) return <p className="text-sm text-text-muted">Chưa có dữ liệu CSKH.</p>;
   return (
     <ScrollTable>
@@ -350,7 +351,7 @@ export function MonthlyReportCustomerCareTable({ rows }: { rows: MonthlyReportCu
         </TableHeader>
         <TableBody>
           {rows.map((row) => {
-            const share = totalTopUp > 0 ? (row.totalTopUpInMonth / totalTopUp) * 100 : 0;
+            const share = showShares ? (row.totalTopUpInMonth / totalTopUp) * 100 : 0;
             return (
               <TableRow key={row.staffId ?? MONTHLY_REPORT_NONE_KEY}>
                 <TableCell className={cn("sticky left-0 bg-bg-surface font-medium", row.staffId == null && "text-text-muted")}>
@@ -370,12 +371,12 @@ export function MonthlyReportCustomerCareTable({ rows }: { rows: MonthlyReportCu
                   {formatMillions(row.totalTopUpInMonth)}
                 </TableCell>
                 <TableCell>
-                  <div className="flex min-w-[120px] items-center gap-2">
+                  {showShares ? <div className="flex min-w-[120px] items-center gap-2">
                     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-bg-secondary">
                       <div className="h-full rounded-full bg-primary" style={{ width: `${share}%` }} />
                     </div>
                     <span className="text-xs tabular-nums text-text-muted">{share.toFixed(1)}%</span>
-                  </div>
+                  </div> : <span className="text-text-muted" title="Không hiển thị tỉ trọng khi tổng không dương hoặc có nhân sự nạp ròng âm">—</span>}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{row.topUpTransactionCount}</TableCell>
                 <TableCell className="text-right tabular-nums">

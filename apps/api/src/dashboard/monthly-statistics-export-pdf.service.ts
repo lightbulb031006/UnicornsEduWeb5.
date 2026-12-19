@@ -84,6 +84,7 @@ function buildAxes(opts: {
   padT: number;
   padB: number;
   yMax: number;
+  yMin?: number;
   labels: string[];
   yFormatter?: (n: number) => string;
 }) {
@@ -95,6 +96,7 @@ function buildAxes(opts: {
     padT,
     padB,
     yMax,
+    yMin = 0,
     labels,
     yFormatter = formatCompact,
   } = opts;
@@ -102,7 +104,7 @@ function buildAxes(opts: {
   const plotH = height - padT - padB;
   const ticks = 4;
   const yTicks = Array.from({ length: ticks + 1 }, (_, i) => {
-    const value = (yMax * i) / ticks;
+    const value = yMin + ((yMax - yMin) * i) / ticks;
     const y = padT + plotH - (plotH * i) / ticks;
     return `
       <line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="${COLORS.grid}" stroke-dasharray="3 3"/>
@@ -130,12 +132,16 @@ function financialChartSvg(months: AdminDashboardMonthlyStatisticDto[]) {
   const padT = 48;
   const padB = 48;
   const labels = months.map((m) => m.month);
-  const yMax = niceMax(
-    Math.max(
-      ...months.flatMap((m) => [m.revenue, m.expense, m.profit, m.totalTopup]),
-      1,
-    ),
-  );
+  const values = months.flatMap((m) => [
+    m.revenue,
+    m.expense,
+    m.profit,
+    m.totalTopup,
+  ]);
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values);
+  const yMin = min < 0 ? -niceMax(-min) : 0;
+  const yMax = max > 0 ? niceMax(max) : yMin < 0 ? 0 : 1;
   const { plotW, plotH, yTicks, xLabels } = buildAxes({
     width,
     height,
@@ -144,19 +150,25 @@ function financialChartSvg(months: AdminDashboardMonthlyStatisticDto[]) {
     padT,
     padB,
     yMax,
+    yMin,
     labels,
   });
+  const yAt = (value: number) =>
+    padT + plotH - ((value - yMin) / (yMax - yMin)) * plotH;
+  const zeroY = yAt(0);
   const n = months.length;
   const groupW = plotW / Math.max(n, 1);
   const barW = Math.min(22, groupW * 0.28);
   const bars = months
     .map((m, i) => {
       const cx = padL + groupW * i + groupW / 2;
-      const revH = (m.revenue / yMax) * plotH;
-      const expH = (m.expense / yMax) * plotH;
+      const revY = yAt(m.revenue);
+      const revH = Math.abs(revY - zeroY);
+      const expY = yAt(m.expense);
+      const expH = Math.abs(expY - zeroY);
       return `
-        <rect x="${cx - barW - 2}" y="${padT + plotH - revH}" width="${barW}" height="${revH}" fill="${COLORS.primary}" rx="3"/>
-        <rect x="${cx + 2}" y="${padT + plotH - expH}" width="${barW}" height="${expH}" fill="${COLORS.error}" rx="3"/>
+        <rect x="${cx - barW - 2}" y="${Math.min(revY, zeroY)}" width="${barW}" height="${revH}" fill="${COLORS.primary}" rx="3"/>
+        <rect x="${cx + 2}" y="${Math.min(expY, zeroY)}" width="${barW}" height="${expH}" fill="${COLORS.error}" rx="3"/>
       `;
     })
     .join('');
@@ -164,7 +176,7 @@ function financialChartSvg(months: AdminDashboardMonthlyStatisticDto[]) {
     months
       .map((m, i) => {
         const x = padL + groupW * i + groupW / 2;
-        const y = padT + plotH - (getter(m) / yMax) * plotH;
+        const y = yAt(getter(m));
         return `${i === 0 ? 'M' : 'L'} ${x} ${y}`;
       })
       .join(' ');
@@ -175,7 +187,7 @@ function financialChartSvg(months: AdminDashboardMonthlyStatisticDto[]) {
     months
       .map((m, i) => {
         const x = padL + groupW * i + groupW / 2;
-        const y = padT + plotH - (getter(m) / yMax) * plotH;
+        const y = yAt(getter(m));
         return `<circle cx="${x}" cy="${y}" r="3.5" fill="${color}"/>`;
       })
       .join('');
@@ -375,7 +387,7 @@ const FINANCE_METRIC_GLOSSARY: Array<{ term: string; definition: string }> = [
   {
     term: 'Tổng nạp',
     definition:
-      'Tổng tiền phụ huynh/học viên nạp vào ví trong tháng. Đây chưa phải doanh thu — tiền nạp có thể dùng dần cho nhiều buổi học sau.',
+      'Tiền nạp thật trừ mọi khoản rút trong tháng, bao gồm hoàn tiền phụ huynh. Không tính hoàn/miễn học phí nội bộ; học phí theo buổi không trừ vào chỉ số này.',
   },
 ];
 

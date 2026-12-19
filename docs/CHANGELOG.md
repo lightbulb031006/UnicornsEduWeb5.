@@ -21,6 +21,17 @@ Mọi thay đổi đáng kể của dự án được ghi lại tại file này.
 
 ## [Unreleased]
 
+### Sửa Tổng nạp ví sau khi rút tiền (18/12/2026)
+
+- Sau review và xác nhận của chủ hệ thống: chỉ cộng tiền nạp thật, loại hoàn học phí/miễn học thử nội bộ; giữ các khoản nạp tay cũ đã xác nhận. Giữ điều kiện đếm lần nạp hợp lệ trong báo cáo tháng.
+- Bổ sung xoá cache khi chỉnh ví, invalidation frontend, bỏ cache lịch sử riêng trong popup, cảnh báo danh sách rút gọn, nhãn luỹ kế toàn trung tâm, hiển thị an toàn tỉ trọng/biểu đồ âm và regression tests.
+
+- Tổng nạp = tiền nạp thật trừ mọi khoản rút (`loan`), gồm hoàn tiền phụ huynh và lịch sử cũ. Không trừ học phí theo buổi, không chặn số âm và không đổi dữ liệu ví.
+- Đồng nhất dashboard tháng/khoảng ngày, popup lịch sử và Dòng tiền thuần, thống kê năm/học sinh, báo cáo tháng, doanh số CSKH và nạp 21 ngày. Dòng rút trong lịch sử trả số âm; số lần nạp báo cáo giữ điều kiện nạp hợp lệ cũ.
+- Cập nhật giải thích trên web/PDF và domain docs; đổi phiên bản cache dashboard để không dùng tổng cũ sau phát hành. Không thêm migration hoặc đồng bộ các thay đổi ngoài phạm vi từ Tin dev.
+- Người dùng cho phép phát hành lên `math.uniedu.vn` ngày 19/12/2026; giữ quy trình backup/rehearsal và kiểm tra tài chính của Math. Theo dõi workflow và xác minh số liệu sau khi phát hành.
+
+
 ### Sửa giao diện logo Toán còn cũ sau đồng bộ (17/12/2026)
 
 - Khôi phục `BrandLogo` và `BrandLogoLockup` đúng bản Tin: logo UNI trơn, cỡ lớn trên trang đăng nhập, dùng chung home và sidebar admin/staff/student; bỏ logo theo theme và chữ «Unicorns Edu» cũ. Đã đối chiếu trang đăng nhập Tin đang chạy với ảnh người dùng gửi.
